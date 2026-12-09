@@ -46,6 +46,8 @@ npm install gcs-tar @google-cloud/storage
 
 Node.js 18 or newer is required. CI tests Node 18, 20, 22, 24, and 26.
 
+TypeScript declarations are generated from the source JSDoc and published alongside the package, so both TypeScript and JavaScript consumers get autocomplete and type checking.
+
 ## API
 
 ### `createTar(opts)`
