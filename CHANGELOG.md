@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+
+### Added
+- TypeScript declarations are now generated from the source JSDoc during the build and published with the package (`types` + `exports.types`). TypeScript and JavaScript consumers get autocomplete and type checking for `createTar`, `TarGcsError`, and `ErrCode`.
+- Exported `TarFileSpec` and the `ErrCodeValue` union from the package root.
+- Added a TypeScript consumer smoke test (`npm run test:types`) and wired it into CI and `prepublishOnly`.
+
+### Changed
+- `ErrCode` members now carry literal types (e.g. `"ERR_INVALID_CONFIG"`) instead of the widened `string`.
+
 ## 1.1.4
 
 ### Added

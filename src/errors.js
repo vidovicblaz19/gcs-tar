@@ -22,10 +22,24 @@ export class TarGcsError extends Error {
   }
 }
 
-/** @enum {string} */
+/**
+ * @typedef {object} ErrCodeMap
+ * @property {'ERR_INVALID_CONFIG'} INVALID_CONFIG
+ * @property {'ERR_COMPOSE_ALL'} COMPOSE_ALL
+ * @property {'ERR_FILE_TOO_LARGE'} FILE_TOO_LARGE
+ * @property {'ERR_INVALID_SIZE'} INVALID_SIZE
+ */
+
+/**
+ * Error codes reported by gcs-tar.
+ *
+ * @type {Readonly<ErrCodeMap>}
+ */
 export const ErrCode = {
   INVALID_CONFIG: 'ERR_INVALID_CONFIG',
   COMPOSE_ALL: 'ERR_COMPOSE_ALL',
   FILE_TOO_LARGE: 'ERR_FILE_TOO_LARGE',
   INVALID_SIZE: 'ERR_INVALID_SIZE',
 };
+
+/** @typedef {ErrCodeMap[keyof ErrCodeMap]} ErrCodeValue */

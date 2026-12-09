@@ -22,9 +22,11 @@ function runToken(len = 6) {
 
 /**
  * @typedef {import('./config.js').TarGcsConfig} TarGcsConfig
+ * @typedef {import('./config.js').TarFileSpec} TarFileSpec
  * @typedef {import('./config.js').ResolvedConfig} ResolvedConfig
  * @typedef {import('./gcs.js').GcsBucket} GcsBucket
  * @typedef {import('./gcs.js').GcsObjectInfo} GcsObjectInfo
+ * @typedef {import('./errors.js').ErrCodeValue} ErrCodeValue
  */
 
 /**
