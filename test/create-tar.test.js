@@ -16,10 +16,10 @@ describe('createTar (integration)', () => {
 
   after(async () => {
     try {
-      await bucket.deleteFiles({ prefix: 'sub/' });
-      await bucket.deleteFiles({ prefix: 'hello' });
-      await bucket.deleteFiles({ prefix: 'tmp/' });
-      await bucket.deleteFiles({ prefix: 'output' });
+      await bucket.deleteFiles({ prefix: 'sub/', force: true });
+      await bucket.deleteFiles({ prefix: 'hello', force: true });
+      await bucket.deleteFiles({ prefix: 'tmp/', force: true });
+      await bucket.deleteFiles({ prefix: 'output', force: true });
       await bucket.file('output-empty.tar').delete().catch(() => {});
     } catch {
       // ignore cleanup errors

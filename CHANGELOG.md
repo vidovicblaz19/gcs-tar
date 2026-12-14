@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.6.0
+
+### Added
+- `concurrency` option for `createTar`. Pass a positive integer to apply one cap to all GCS work, or `{ metadata, uploads, compose }` to tune each phase separately. Defaults remain 16 / 8 / 8.
+- Exported the `TarConcurrency` type.
+- Unit tests assert the in-flight limits for metadata, upload, and compose work, verify entry order in the composed archive, and check that user-provided per-phase limits are applied.
+
+### Changed
+- Metadata lookups, header/part uploads, and compose batches now run with bounded internal concurrency. Large archives no longer issue thousands of simultaneous requests, and header uploads that were previously sequential now overlap. Source object order in the archive is unchanged.
+- Config validation rejects non-positive-integer `concurrency` limits and unknown concurrency keys with `ErrCode.INVALID_CONFIG`.
+- Compose batch failures still surface as `AggregateError` with one entry per failed batch.
+
+## 1.5.0
+
+### Changed
+- Pad lookups are cached for the duration of one `createTar` run. `ensurePad` now performs at most one existence check or compose per distinct pad size instead of one per file, removing up to ~100k redundant metadata requests on large archives. The cache is created per run, so separate runs and buckets never share state.
+
+### Added
+- Unit tests assert one `exists()`/`combine()` per distinct pad size, cache sharing across `lowMemory` pages, and no sharing between runs.
+
+## 1.4.0
+
+### Added
+- Config and file specs are now validated before any GCS requests. Invalid `targetKey`, `workPrefix`, `padPrefix`, `files` entries, `size`, or `mtime` values throw `TarGcsError` with `ErrCode.INVALID_CONFIG`, and `error.detail.field` names the offending option.
+- Unit tests cover the main invalid config and file-spec cases.
+
+### Changed
+- Temporary-object cleanup now passes `force: true` to `deleteFiles`, so one failed delete no longer aborts the rest of the cleanup batch.
+- Sandbox example: replaced the hardcoded Firebase bucket and credentials file with the `TAR_GCS_BUCKET` and `GOOGLE_APPLICATION_CREDENTIALS` environment variables.
+
+### Removed
+- Unused `ErrCode.COMPOSE_ALL`. Compose batching failures continue to throw `AggregateError`, as documented.
+- Dead `unpad512` helper from the integration test setup.
+
+## 1.3.0
+
+### Added
+- Support for `@google-cloud/storage` v8. The peer dependency range is now `^7.0.0 || ^8.0.0`, so consumers can use either major without a peer conflict.
+- CI installs and tests against both `@google-cloud/storage` v7 and v8, and runs the integration suite against each major.
+- README: documented the supported Node.js and `@google-cloud/storage` version matrix, including the planned 2.0 policy.
+
+### Changed
+- Node.js 18 and 20 remain supported in 1.x even though they are end-of-life upstream. Dropping them would be a breaking change, so it is reserved for 2.0. On Node.js 18 and 20, pair gcs-tar with `@google-cloud/storage` v7, since v8 requires Node.js 22 or newer.
+- `@google-cloud/storage` v9 is not supported yet. It is a new major with open regressions around custom endpoints and emulator authentication; it will be adopted in 2.0 once those settle.
+
 ## 1.2.0
 
 ### Added

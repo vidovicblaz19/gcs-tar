@@ -3,6 +3,12 @@
  * @typedef {import('@google-cloud/storage').Bucket} GcsBucket
  */
 
+import {
+  mapLimit,
+  METADATA_CONCURRENCY,
+  COMPOSE_CONCURRENCY,
+} from './concurrency.js';
+
 /**
  * @typedef {object} GcsObjectInfo
  * @property {string} name
@@ -23,24 +29,23 @@
  *
  * @param {GcsBucket} bucket
  * @param {(string|TarFileSpec)[]} entries
+ * @param {number} [limit] - Max concurrent metadata requests
  * @returns {Promise<GcsObjectInfo[]>}
  */
-export async function resolveFiles(bucket, entries) {
-  return Promise.all(
-    entries.map(async (entry) => {
-      if (typeof entry === 'string') {
-        return resolveOne(bucket, entry);
-      }
-      if (entry.size != null) {
-        return {
-          name: entry.name,
-          size: entry.size,
-          updated: entry.mtime ?? new Date(),
-        };
-      }
-      return resolveOne(bucket, entry.name, entry.mtime);
-    }),
-  );
+export async function resolveFiles(bucket, entries, limit = METADATA_CONCURRENCY) {
+  return mapLimit(entries, limit, async (entry) => {
+    if (typeof entry === 'string') {
+      return resolveOne(bucket, entry);
+    }
+    if (entry.size != null) {
+      return {
+        name: entry.name,
+        size: entry.size,
+        updated: entry.mtime ?? new Date(),
+      };
+    }
+    return resolveOne(bucket, entry.name, entry.mtime);
+  });
 }
 
 /**
@@ -63,13 +68,19 @@ async function resolveOne(bucket, name, fallbackMtime) {
  *
  * @param {GcsBucket} bucket
  * @param {(string|TarFileSpec)[]} entries
+ * @param {number} [limit] - Max concurrent metadata requests
  * @param {number} [pageSize]
  * @yields {Promise<GcsObjectInfo[]>}
  */
-export async function* resolveFilesPaged(bucket, entries, pageSize = 500) {
+export async function* resolveFilesPaged(
+  bucket,
+  entries,
+  limit = METADATA_CONCURRENCY,
+  pageSize = 500,
+) {
   for (let i = 0; i < entries.length; i += pageSize) {
     const page = entries.slice(i, i + pageSize);
-    yield resolveFiles(bucket, page);
+    yield resolveFiles(bucket, page, limit);
   }
 }
 
@@ -105,9 +116,16 @@ export async function uploadBuffer(bucket, key, buffer, opts) {
  * @param {string[]} sources - array of object keys (any length)
  * @param {string} destination - final composite object key
  * @param {string} intBase - prefix for intermediate compose objects
+ * @param {number} [limit] - Max concurrent compose batches per level
  * @returns {Promise<void>}
  */
-export async function composeAll(bucket, sources, destination, intBase) {
+export async function composeAll(
+  bucket,
+  sources,
+  destination,
+  intBase,
+  limit = COMPOSE_CONCURRENCY,
+) {
   if (sources.length === 0) return;
 
   if (sources.length <= 32) {
@@ -125,11 +143,21 @@ export async function composeAll(bucket, sources, destination, intBase) {
     cleanPrefixes.push(intPrefix);
 
     const batches = splitBatches(current, 32);
-    const results = await Promise.allSettled(
-      batches.map((batch, i) => {
+    const results = await mapLimit(
+      batches,
+      limit,
+      async (batch, i) => {
         const key = `${intPrefix}${String(i).padStart(5, '0')}`;
-        return bucket.combine(batch, key).then(() => key);
-      }),
+        try {
+          await bucket.combine(batch, key);
+          return /** @type {PromiseFulfilledResult<string>} */ ({
+            status: 'fulfilled',
+            value: key,
+          });
+        } catch (reason) {
+          return /** @type {PromiseRejectedResult} */ ({ status: 'rejected', reason });
+        }
+      },
     );
 
     /** @type {string[]} */
@@ -143,7 +171,7 @@ export async function composeAll(bucket, sources, destination, intBase) {
     const failed = results.filter((r) => r.status === 'rejected');
     if (failed.length > 0) {
       await Promise.allSettled(
-        cleanPrefixes.map((pfx) => bucket.deleteFiles({ prefix: pfx })),
+        cleanPrefixes.map((pfx) => bucket.deleteFiles({ prefix: pfx, force: true })),
       );
 
       const errors = failed.map((r) => /** @type {PromiseRejectedResult} */ (r).reason);
@@ -158,7 +186,7 @@ export async function composeAll(bucket, sources, destination, intBase) {
   await bucket.combine(current, destination);
 
   await Promise.allSettled(
-    cleanPrefixes.map((pfx) => bucket.deleteFiles({ prefix: pfx })),
+    cleanPrefixes.map((pfx) => bucket.deleteFiles({ prefix: pfx, force: true })),
   );
 }
 

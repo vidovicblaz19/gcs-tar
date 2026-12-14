@@ -26,6 +26,10 @@ await createTar({
 
 For each file, a 512B tar header is uploaded. Padding (0–511B) is assembled from pre-cached zero-blocks. All parts — headers, source files, pads, end-of-archive — are composed server-side using GCS's compose API (up to 32 parts per call, batched in a merge tree for larger sets).
 
+Pad lookups are cached for the duration of a run, so each distinct padding size is resolved with a single existence check (and compose, if needed) no matter how many files share it.
+
+Metadata lookups, header uploads, and compose batches run with bounded internal concurrency (tunable via the `concurrency` option), so large archives neither flood the API with simultaneous requests nor upload parts strictly one at a time.
+
 ```
 ┌──────────┐  ┌──────────────┐  ┌────────┐
 │  header  │  │  source file │  │  pad   │  …  × N files  …  end-blocks
@@ -44,7 +48,17 @@ npm install gcs-tar @google-cloud/storage
 
 `@google-cloud/storage` is a peer dependency — you bring your own instance.
 
-Node.js 18 or newer is required. CI tests Node 18, 20, 22, 24, and 26.
+### Supported versions
+
+| gcs-tar | Node.js | `@google-cloud/storage` |
+|---------|---------|-------------------------|
+| 1.x | >= 18 | `^7.0.0` or `^8.0.0` |
+| 2.0 (planned) | >= 22 | `^8.0.0` or `^9.0.0` |
+
+- `@google-cloud/storage` v8 requires Node.js 22 or newer. On Node.js 18 and 20, use v7 (`npm install @google-cloud/storage@^7`).
+- `@google-cloud/storage` v9 is not supported yet. It is a new major with open regressions around custom endpoints and emulator authentication, which this library's integration tests rely on; it will be adopted in 2.0 once those settle.
+- Node.js 18 and 20 are end-of-life upstream. gcs-tar 1.x keeps them working for existing users; 2.0 will require Node.js 22 or newer.
+- CI runs unit tests on Node.js 18, 20, 22, 24, and 26, and runs the integration suite against both `@google-cloud/storage` v7 and v8.
 
 TypeScript declarations are generated from the source JSDoc and published alongside the package, so both TypeScript and JavaScript consumers get autocomplete and type checking.
 
@@ -62,8 +76,11 @@ TypeScript declarations are generated from the source JSDoc and published alongs
 | `validation` | `boolean` | no | `true` | CRC32C integrity check on uploads |
 | `lowMemory` | `boolean` | no | `false` | Process files page-by-page |
 | `largeFileSupport` | `boolean` | no | `true` | GNU base-256 encoding for entries >= 8 GiB |
+| `concurrency` | `number \| { metadata?, uploads?, compose? }` | no | `16 / 8 / 8` | Caps concurrent GCS requests per phase |
 
 With `lowMemory: true`, files are resolved and composed one page at a time. Each page is composed into an intermediate segment using the same merge tree as the normal path, then the segments are stitched together. This reduces metadata memory usage and keeps every compose request within GCS's 32-source limit.
+
+`concurrency` controls how many GCS requests run at once. A positive integer applies the same cap to all three phases; an object tunes them separately (`metadata` lookups, header/part `uploads`, and `compose` batches). Defaults are 16, 8, and 8. Raise them to speed up very large archives, or lower them to reduce load on the project. Invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG`.
 
 Tar's classic octal size field tops out just under 8 GiB per entry. With `largeFileSupport` enabled (default), entries of 8 GiB or larger use GNU base-256 encoding. GNU tar and bsdtar support this, but some strict or legacy tar readers may not. Set `largeFileSupport: false` to reject such entries with `ErrCode.FILE_TOO_LARGE` instead. This limit is per entry; total archive size is still bounded by GCS's 5 TiB object limit.
 
@@ -78,6 +95,8 @@ Each entry in `files` can be a plain string (metadata fetched automatically) or 
 ```
 
 `size` and `mtime` are optional — the library fetches them from GCS if omitted.
+
+Each entry must be a non-empty string or an object with a non-empty `name`. `size`, when provided, must be a non-negative safe integer, and `mtime` must be a valid `Date`. `targetKey` must be a non-empty string; `workPrefix` and `padPrefix`, when provided, must be strings; and `concurrency`, when provided, must be a positive integer or an object of positive integers. Config and file specs are validated before any GCS requests, and invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and a `detail.field` naming the offending option.
 
 ## Operational limits
 
@@ -115,7 +134,7 @@ tmp/gcs-tar-pad/sz/ → delete after 24 hours
 
 ## `TarGcsError`
 
-Thrown for invalid config (missing `bucket`, `files`, or `targetKey`), invalid entry sizes, and entries that exceed tar's octal size limit when `largeFileSupport` is disabled. Check `error.code` for `ErrCode.INVALID_CONFIG`, `ErrCode.INVALID_SIZE`, or `ErrCode.FILE_TOO_LARGE`.
+Thrown for invalid config or file specs (missing required options, malformed `workPrefix`/`padPrefix`, or invalid entries), invalid entry sizes, and entries that exceed tar's octal size limit when `largeFileSupport` is disabled. Compose batching failures are reported as `AggregateError`, not `TarGcsError`. Check `error.code` for `ErrCode.INVALID_CONFIG`, `ErrCode.INVALID_SIZE`, or `ErrCode.FILE_TOO_LARGE`; for config errors, `error.detail.field` names the invalid option.
 
 ## License
 

@@ -1,36 +1,5 @@
 /**
- * @typedef {import('./gcs.js').GcsBucket} GcsBucket
- */
-/**
- * @typedef {object} TarFileSpec
- * @property {string} name   - GCS object key
- * @property {number} [size]  - File size in bytes (fetched if omitted)
- * @property {Date}   [mtime] - Modification time (defaults to now)
- */
-/**
- * @typedef {object} TarGcsConfig
- * @property {GcsBucket}            bucket      - GCS Bucket instance (required)
- * @property {(string|TarFileSpec)[]} files     - GCS object keys to include (required)
- * @property {string}               targetKey   - Destination key for the .tar file (required)
- * @property {string}               [workPrefix]- Shared work prefix (default "tmp/gcs-tar/")
- * @property {string}               [padPrefix] - Pad object prefix (derived: "tmp/gcs-tar-pad/")
- * @property {boolean}              [lowMemory] - Process files in pages (default false)
- * @property {boolean}              [validation] - Enable CRC32C validation on uploads (default true)
- * @property {boolean}              [largeFileSupport] - Use GNU base-256 for entries >= 8 GiB (default true; requires a reader that supports the GNU extension)
- */
-/**
- * @typedef {object} ResolvedConfig
- * @property {GcsBucket}               bucket
- * @property {(string|TarFileSpec)[]}  files
- * @property {string}                  targetKey
- * @property {string}                  workPrefix
- * @property {string}                  padPrefix
- * @property {boolean}                 lowMemory
- * @property {boolean}                 validation
- * @property {boolean}                 largeFileSupport
- */
-/**
- * Merge user options with defaults. Validates required fields.
+ * Merge user options with defaults. Validates required fields and file specs.
  * padPrefix is derived from workPrefix by appending "-pad" unless overridden.
  *
  * @param {TarGcsConfig} userOpts
@@ -52,6 +21,23 @@ export type TarFileSpec = {
      * - Modification time (defaults to now)
      */
     mtime?: Date | undefined;
+};
+/**
+ * Per-phase concurrency limits. Omitted keys use the library defaults.
+ */
+export type TarConcurrency = {
+    /**
+     * - Max concurrent metadata requests (default 16)
+     */
+    metadata?: number | undefined;
+    /**
+     * - Max concurrent header/part uploads (default 8)
+     */
+    uploads?: number | undefined;
+    /**
+     * - Max concurrent compose batches (default 8)
+     */
+    compose?: number | undefined;
 };
 export type TarGcsConfig = {
     /**
@@ -86,6 +72,10 @@ export type TarGcsConfig = {
      * - Use GNU base-256 for entries >= 8 GiB (default true; requires a reader that supports the GNU extension)
      */
     largeFileSupport?: boolean | undefined;
+    /**
+     * - Cap concurrent GCS work per phase (default 16/8/8)
+     */
+    concurrency?: number | TarConcurrency | undefined;
 };
 export type ResolvedConfig = {
     bucket: GcsBucket;
@@ -96,4 +86,9 @@ export type ResolvedConfig = {
     lowMemory: boolean;
     validation: boolean;
     largeFileSupport: boolean;
+    concurrency: {
+        metadata: number;
+        uploads: number;
+        compose: number;
+    };
 };

@@ -20,15 +20,4 @@ export async function upload(name, content) {
   });
 }
 
-/**
- * @param {Buffer} buffer
- * @returns {Buffer}
- */
-export function unpad512(buffer) {
-  // tar entries are padded to 512B boundaries; the trailing zeros in
-  // the last block come from the end-of-archive marker, not from
-  // file padding.  We just return the raw buffer for size checks.
-  return buffer;
-}
-
 export { storage, BUCKET };

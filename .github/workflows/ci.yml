@@ -42,6 +42,37 @@ jobs:
       - run: npm ci
       - run: npm run test:unit
 
+  # devDependencies pin the lowest supported peer major (v7). These jobs swap in
+  # each supported major so typecheck and tests run against it too.
+  peer:
+    name: peer (storage ${{ matrix.storage }}, node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node-version: '18'
+            storage: '7'
+          - node-version: '22'
+            storage: '8'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - name: Install @google-cloud/storage ${{ matrix.storage }}
+        run: npm install --no-save --no-package-lock @google-cloud/storage@${{ matrix.storage }}
+      - name: Verify resolved peer version
+        run: |
+          INSTALLED=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/@google-cloud/storage/package.json', 'utf8')).version")
+          echo "@google-cloud/storage $INSTALLED"
+          [[ "$INSTALLED" == ${{ matrix.storage }}.* ]] || { echo "::error::Expected @google-cloud/storage ${{ matrix.storage }}.x, got $INSTALLED"; exit 1; }
+      - run: npm run typecheck
+      - run: npm run test:unit
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -58,15 +89,31 @@ jobs:
         run: git diff --exit-code -- dist/
 
   integration:
+    name: integration (storage ${{ matrix.storage }}, node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node-version: '24'
+            storage: '7'
+          - node-version: '22'
+            storage: '8'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version-file: .nvmrc
+          node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
+      - name: Install @google-cloud/storage ${{ matrix.storage }}
+        run: npm install --no-save --no-package-lock @google-cloud/storage@${{ matrix.storage }}
+      - name: Verify resolved peer version
+        run: |
+          INSTALLED=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/@google-cloud/storage/package.json', 'utf8')).version")
+          echo "@google-cloud/storage $INSTALLED"
+          [[ "$INSTALLED" == ${{ matrix.storage }}.* ]] || { echo "::error::Expected @google-cloud/storage ${{ matrix.storage }}.x, got $INSTALLED"; exit 1; }
       - name: Start GCS emulator
         run: docker run -d -p 4443:4443 --name gcs-emulator fsouza/fake-gcs-server:1.56.1 -scheme http -backend memory
       - name: Wait for emulator
