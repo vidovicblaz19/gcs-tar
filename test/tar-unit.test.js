@@ -159,6 +159,108 @@ describe('resolveConfig largeFileSupport', () => {
   });
 });
 
+describe('resolveConfig validation', () => {
+  /**
+   * @param {Record<string, unknown>} overrides
+   * @param {string} [field]
+   */
+  function expectInvalid(overrides, field) {
+    const opts = {
+      bucket: {},
+      files: [],
+      targetKey: 'archive.tar',
+      ...overrides,
+    };
+
+    assert.throws(
+      () => resolveConfig(/** @type {any} */ (opts)),
+      (err) => {
+        assert.ok(err instanceof TarGcsError, 'expected a TarGcsError');
+        assert.equal(err.code, ErrCode.INVALID_CONFIG);
+        if (field !== undefined) assert.equal(err.detail.field, field);
+        return true;
+      },
+    );
+  }
+
+  it('reports all missing required fields', () => {
+    assert.throws(
+      () => resolveConfig(/** @type {any} */ ({})),
+      (err) => {
+        assert.ok(err instanceof TarGcsError);
+        assert.equal(err.code, ErrCode.INVALID_CONFIG);
+        assert.deepEqual(err.detail.missing, ['bucket', 'files', 'targetKey']);
+        return true;
+      },
+    );
+  });
+
+  it('rejects a non-string or empty targetKey', () => {
+    expectInvalid({ targetKey: '' }, 'targetKey');
+    expectInvalid({ targetKey: 42 }, 'targetKey');
+    expectInvalid({ targetKey: null }, 'targetKey');
+  });
+
+  it('rejects a non-array files value', () => {
+    expectInvalid({ files: 'file.txt' }, 'files');
+  });
+
+  it('rejects non-string prefixes', () => {
+    expectInvalid({ workPrefix: 1 }, 'workPrefix');
+    expectInvalid({ workPrefix: null }, 'workPrefix');
+    expectInvalid({ padPrefix: {} }, 'padPrefix');
+  });
+
+  it('rejects invalid file entries', () => {
+    expectInvalid({ files: [''] }, 'files[0]');
+    expectInvalid({ files: [42] }, 'files[0]');
+    expectInvalid({ files: [null] }, 'files[0]');
+    expectInvalid({ files: [['nested']] }, 'files[0]');
+  });
+
+  it('rejects entries without a non-empty name', () => {
+    expectInvalid({ files: [{ size: 1 }] }, 'files[0].name');
+    expectInvalid({ files: [{ name: '' }] }, 'files[0].name');
+    expectInvalid({ files: [{ name: 3 }] }, 'files[0].name');
+  });
+
+  it('rejects invalid sizes', () => {
+    for (const size of [
+      -1,
+      1.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+      '1',
+    ]) {
+      expectInvalid({ files: [{ name: 'a', size }] }, 'files[0].size');
+    }
+  });
+
+  it('rejects invalid mtimes', () => {
+    expectInvalid({ files: [{ name: 'a', mtime: new Date('not-a-date') }] }, 'files[0].mtime');
+    expectInvalid({ files: [{ name: 'a', mtime: '2026-01-01' }] }, 'files[0].mtime');
+  });
+
+  it('accepts valid file specs and prefixes', () => {
+    const files = ['a.txt', { name: 'b.txt', size: 0, mtime: new Date(0) }];
+    const cfg = resolveConfig(
+      /** @type {any} */ ({
+        bucket: {},
+        files,
+        targetKey: 'archive.tar',
+        workPrefix: 'work',
+        padPrefix: 'pads/',
+      }),
+    );
+
+    assert.equal(cfg.targetKey, 'archive.tar');
+    assert.deepEqual(cfg.files, files);
+    assert.equal(cfg.workPrefix, 'work/');
+    assert.equal(cfg.padPrefix, 'pads/');
+  });
+});
+
 describe('pad512', () => {
   it('returns same number if already aligned', () => {
     assert.equal(pad512(512), 512);
