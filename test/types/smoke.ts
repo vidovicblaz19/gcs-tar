@@ -19,9 +19,9 @@ const config: TarGcsConfig = {
   targetKey: 'archive.tar',
 };
 
-const code: ErrCodeValue = ErrCode.INVALID_CONFIG;
+const code: ErrCodeValue = ErrCode.INVALID_SIZE;
 const error = new TarGcsError('boom', {
-  code: ErrCode.COMPOSE_ALL,
+  code: ErrCode.INVALID_CONFIG,
   detail: { cause: 'test' },
 });
 const detail: Record<string, unknown> = error.detail;

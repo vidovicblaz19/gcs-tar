@@ -89,6 +89,8 @@ Each entry in `files` can be a plain string (metadata fetched automatically) or 
 
 `size` and `mtime` are optional — the library fetches them from GCS if omitted.
 
+Each entry must be a non-empty string or an object with a non-empty `name`. `size`, when provided, must be a non-negative safe integer, and `mtime` must be a valid `Date`. `targetKey` must be a non-empty string; `workPrefix` and `padPrefix`, when provided, must be strings. Config and file specs are validated before any GCS requests, and invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and a `detail.field` naming the offending option.
+
 ## Operational limits
 
 `createTar` relies on the GCS compose API, which imposes constraints beyond this library:
@@ -125,7 +127,7 @@ tmp/gcs-tar-pad/sz/ → delete after 24 hours
 
 ## `TarGcsError`
 
-Thrown for invalid config (missing `bucket`, `files`, or `targetKey`), invalid entry sizes, and entries that exceed tar's octal size limit when `largeFileSupport` is disabled. Check `error.code` for `ErrCode.INVALID_CONFIG`, `ErrCode.INVALID_SIZE`, or `ErrCode.FILE_TOO_LARGE`.
+Thrown for invalid config or file specs (missing required options, malformed `workPrefix`/`padPrefix`, or invalid entries), invalid entry sizes, and entries that exceed tar's octal size limit when `largeFileSupport` is disabled. Compose batching failures are reported as `AggregateError`, not `TarGcsError`. Check `error.code` for `ErrCode.INVALID_CONFIG`, `ErrCode.INVALID_SIZE`, or `ErrCode.FILE_TOO_LARGE`; for config errors, `error.detail.field` names the invalid option.
 
 ## License
 

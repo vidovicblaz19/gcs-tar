@@ -53,6 +53,8 @@ class FakeBucket {
     /** @type {string[][]} */
     this.combineCalls = [];
     this.maxCombineSources = 0;
+    /** @type {{ prefix?: string, force?: boolean }[]} */
+    this.deleteCalls = [];
     this.updated = new Date('2026-01-01T00:00:00Z');
   }
 
@@ -100,6 +102,7 @@ class FakeBucket {
    * @param {{ prefix?: string, force?: boolean }} [query]
    */
   async deleteFiles(query = {}) {
+    this.deleteCalls.push(query);
     const prefix = query.prefix ?? '';
     for (const name of [...this.objects.keys()]) {
       if (name.startsWith(prefix)) this.objects.delete(name);
@@ -170,6 +173,26 @@ describe('createTar lowMemory', () => {
     assert.ok(archive);
     assert.equal(archive.length, 1024);
     assert.ok(archive.every((byte) => byte === 0));
+  });
+});
+
+describe('createTar cleanup', () => {
+  it('deletes temporary objects with force: true', async () => {
+    const bucket = new FakeBucket();
+    bucket.objects.set('file.txt', Buffer.from('x'));
+
+    await createTar({
+      bucket: /** @type {any} */ (bucket),
+      files: ['file.txt'],
+      targetKey: 'output.tar',
+      validation: false,
+    });
+
+    assert.ok(bucket.deleteCalls.length > 0);
+    for (const call of bucket.deleteCalls) {
+      assert.equal(call.force, true);
+      assert.match(String(call.prefix), /^tmp\/gcs-tar\//);
+    }
   });
 });
 

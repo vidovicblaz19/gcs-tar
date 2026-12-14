@@ -143,7 +143,7 @@ export async function composeAll(bucket, sources, destination, intBase) {
     const failed = results.filter((r) => r.status === 'rejected');
     if (failed.length > 0) {
       await Promise.allSettled(
-        cleanPrefixes.map((pfx) => bucket.deleteFiles({ prefix: pfx })),
+        cleanPrefixes.map((pfx) => bucket.deleteFiles({ prefix: pfx, force: true })),
       );
 
       const errors = failed.map((r) => /** @type {PromiseRejectedResult} */ (r).reason);
@@ -158,7 +158,7 @@ export async function composeAll(bucket, sources, destination, intBase) {
   await bucket.combine(current, destination);
 
   await Promise.allSettled(
-    cleanPrefixes.map((pfx) => bucket.deleteFiles({ prefix: pfx })),
+    cleanPrefixes.map((pfx) => bucket.deleteFiles({ prefix: pfx, force: true })),
   );
 }
 

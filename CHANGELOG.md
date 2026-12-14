@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.0
+
+### Added
+- Config and file specs are now validated before any GCS requests. Invalid `targetKey`, `workPrefix`, `padPrefix`, `files` entries, `size`, or `mtime` values throw `TarGcsError` with `ErrCode.INVALID_CONFIG`, and `error.detail.field` names the offending option.
+- Unit tests cover the main invalid config and file-spec cases.
+
+### Changed
+- Temporary-object cleanup now passes `force: true` to `deleteFiles`, so one failed delete no longer aborts the rest of the cleanup batch.
+- Sandbox example: replaced the hardcoded Firebase bucket and credentials file with the `TAR_GCS_BUCKET` and `GOOGLE_APPLICATION_CREDENTIALS` environment variables.
+
+### Removed
+- Unused `ErrCode.COMPOSE_ALL`. Compose batching failures continue to throw `AggregateError`, as documented.
+- Dead `unpad512` helper from the integration test setup.
+
 ## 1.3.0
 
 ### Added
