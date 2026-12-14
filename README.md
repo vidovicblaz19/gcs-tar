@@ -106,6 +106,8 @@ Each entry in `files` is either a GCS object key (metadata is fetched automatica
 - When `size` is omitted, `size` and `updated` time are read from GCS metadata (an explicit `mtime` is used only as a fallback for the timestamp).
 - When `size` is provided, no metadata request is made, and `mtime` defaults to the current time.
 
+Each entry must be a non-empty string or an object with a non-empty `name`. `size`, when provided, must be a non-negative safe integer, and `mtime` must be a valid `Date`. `targetKey` must be a non-empty string; `workPrefix` and `padPrefix`, when provided, must be strings. Config and file specs are validated before any GCS requests, and invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and a `detail.field` naming the offending option.
+
 #### Low-memory mode
 
 With `lowMemory: true`, `files` is processed in pages of 500 entries. Each page is composed into an intermediate segment using the same merge tree, and the segments are stitched into the final archive. This bounds metadata memory usage and keeps every compose request within GCS's 32-source limit.
@@ -126,11 +128,11 @@ Tar's classic octal size field supports up to 8,589,934,591 bytes (just under 8 
 
 | Code | `ErrCode` property | When it is thrown |
 |------|--------------------|-------------------|
-| `ERR_INVALID_CONFIG` | `ERR_INVALID_CONFIG` | Missing or invalid `bucket`, `files`, or `targetKey` |
+| `ERR_INVALID_CONFIG` | `INVALID_CONFIG` | Missing or invalid config or file specs; `detail.field` names the offending option |
 | `ERR_INVALID_SIZE` | `INVALID_SIZE` | An entry size is negative or not a safe integer |
 | `ERR_FILE_TOO_LARGE` | `FILE_TOO_LARGE` | An entry exceeds the octal size limit with `largeFileSupport: false` |
 
-`ErrCode` also exports `COMPOSE_ALL` (`ERR_COMPOSE_ALL`), which is reserved for compose failures. Batched compose failures currently throw an `AggregateError` whose `errors` array contains each underlying GCS error; single-batch compose failures and all other GCS API errors propagate unchanged.
+Batched compose failures throw an `AggregateError` whose `errors` array contains each underlying GCS error; single-batch compose failures and all other GCS API errors propagate unchanged.
 
 ## Operational limits
 
