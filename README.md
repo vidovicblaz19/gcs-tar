@@ -12,6 +12,7 @@ Instead of downloading objects and building an archive locally, `gcs-tar` upload
 - **Large files** — entries of 8 GiB or larger are supported via GNU base-256 size encoding.
 - **Reusable padding** — zero-fill padding is assembled from cached power-of-two objects and shared across runs.
 - **Low-memory mode** — optionally resolves and composes large file lists page by page.
+- **Bounded concurrency** — metadata, upload, and compose work run with tunable request caps.
 - **TypeScript support** — type declarations are generated from the source JSDoc.
 
 ## Installation
@@ -52,6 +53,8 @@ For each input object, `gcs-tar` uploads a 512-byte tar header. Padding (0–511
 
 Pad lookups are cached for the duration of a run, so each distinct padding size is resolved with a single existence check (and compose, if needed) no matter how many files share it.
 
+Metadata lookups, header uploads, and compose batches run with bounded internal concurrency (tunable via the `concurrency` option), so large archives neither flood the API with simultaneous requests nor upload parts strictly one at a time.
+
 ```
 ┌──────────┐  ┌──────────────┐  ┌────────┐
 │  header  │  │  source file │  │  pad   │  …  × N files  …  end-blocks
@@ -88,6 +91,7 @@ Creates a tar archive from GCS objects and returns its metadata.
 | `validation` | `boolean` | no | `true` | Enable CRC32C integrity validation on uploaded objects |
 | `lowMemory` | `boolean` | no | `false` | Resolve and compose files page by page |
 | `largeFileSupport` | `boolean` | no | `true` | Use GNU base-256 encoding for entries of 8 GiB or larger |
+| `concurrency` | `number \| { metadata?, uploads?, compose? }` | no | `16 / 8 / 8` | Caps concurrent GCS requests per phase |
 
 If `padPrefix` is not set, it defaults to `<workPrefix without trailing slash>-pad/`.
 
@@ -108,11 +112,15 @@ Each entry in `files` is either a GCS object key (metadata is fetched automatica
 - When `size` is omitted, `size` and `updated` time are read from GCS metadata (an explicit `mtime` is used only as a fallback for the timestamp).
 - When `size` is provided, no metadata request is made, and `mtime` defaults to the current time.
 
-Each entry must be a non-empty string or an object with a non-empty `name`. `size`, when provided, must be a non-negative safe integer, and `mtime` must be a valid `Date`. `targetKey` must be a non-empty string; `workPrefix` and `padPrefix`, when provided, must be strings. Config and file specs are validated before any GCS requests, and invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and a `detail.field` naming the offending option.
+Each entry must be a non-empty string or an object with a non-empty `name`. `size`, when provided, must be a non-negative safe integer, and `mtime` must be a valid `Date`. `targetKey` must be a non-empty string; `workPrefix` and `padPrefix`, when provided, must be strings; and `concurrency`, when provided, must be a positive integer or an object of positive integers. Config and file specs are validated before any GCS requests, and invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and a `detail.field` naming the offending option.
 
 #### Low-memory mode
 
 With `lowMemory: true`, `files` is processed in pages of 500 entries. Each page is composed into an intermediate segment using the same merge tree, and the segments are stitched into the final archive. This bounds metadata memory usage and keeps every compose request within GCS's 32-source limit.
+
+#### Concurrency
+
+`concurrency` controls how many GCS requests run at once. A positive integer applies the same cap to all three phases; an object tunes them separately (`metadata` lookups, header/part `uploads`, and `compose` batches). Defaults are `16`, `8`, and `8`. Raise them to speed up very large archives, or lower them to reduce load on the project.
 
 #### Large files
 
@@ -175,7 +183,7 @@ If you customize `workPrefix` or `padPrefix`, apply the same rules to your custo
 
 ## TypeScript
 
-TypeScript declarations are generated from the source JSDoc and published with the package (`types` and `exports.types`), so both TypeScript and JavaScript consumers get autocomplete and type checking. The package exports `createTar`, `TarGcsError`, `ErrCode`, and the types `TarGcsConfig`, `TarFileSpec`, and `ErrCodeValue`.
+TypeScript declarations are generated from the source JSDoc and published with the package (`types` and `exports.types`), so both TypeScript and JavaScript consumers get autocomplete and type checking. The package exports `createTar`, `TarGcsError`, `ErrCode`, and the types `TarGcsConfig`, `TarFileSpec`, `TarConcurrency`, and `ErrCodeValue`.
 
 ## License
 

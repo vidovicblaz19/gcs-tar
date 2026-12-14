@@ -1,8 +1,4 @@
 /**
- * @typedef {import('@google-cloud/storage').Storage} GcsStorage
- * @typedef {import('@google-cloud/storage').Bucket} GcsBucket
- */
-/**
  * @typedef {object} GcsObjectInfo
  * @property {string} name
  * @property {number} size
@@ -20,18 +16,20 @@
  *
  * @param {GcsBucket} bucket
  * @param {(string|TarFileSpec)[]} entries
+ * @param {number} [limit] - Max concurrent metadata requests
  * @returns {Promise<GcsObjectInfo[]>}
  */
-export function resolveFiles(bucket: GcsBucket, entries: (string | TarFileSpec)[]): Promise<GcsObjectInfo[]>;
+export function resolveFiles(bucket: GcsBucket, entries: (string | TarFileSpec)[], limit?: number): Promise<GcsObjectInfo[]>;
 /**
  * Resolve files page by page for low-memory mode.
  *
  * @param {GcsBucket} bucket
  * @param {(string|TarFileSpec)[]} entries
+ * @param {number} [limit] - Max concurrent metadata requests
  * @param {number} [pageSize]
  * @yields {Promise<GcsObjectInfo[]>}
  */
-export function resolveFilesPaged(bucket: GcsBucket, entries: (string | TarFileSpec)[], pageSize?: number): AsyncGenerator<GcsObjectInfo[], void, unknown>;
+export function resolveFilesPaged(bucket: GcsBucket, entries: (string | TarFileSpec)[], limit?: number, pageSize?: number): AsyncGenerator<GcsObjectInfo[], void, unknown>;
 /**
  * Upload a buffer as a GCS object.
  *
@@ -62,11 +60,10 @@ export function uploadBuffer(bucket: GcsBucket, key: string, buffer: Buffer, opt
  * @param {string[]} sources - array of object keys (any length)
  * @param {string} destination - final composite object key
  * @param {string} intBase - prefix for intermediate compose objects
+ * @param {number} [limit] - Max concurrent compose batches per level
  * @returns {Promise<void>}
  */
-export function composeAll(bucket: GcsBucket, sources: string[], destination: string, intBase: string): Promise<void>;
-export type GcsStorage = import("@google-cloud/storage").Storage;
-export type GcsBucket = import("@google-cloud/storage").Bucket;
+export function composeAll(bucket: GcsBucket, sources: string[], destination: string, intBase: string, limit?: number): Promise<void>;
 export type GcsObjectInfo = {
     name: string;
     size: number;
@@ -76,3 +73,5 @@ export type GcsObjectInfo = {
     contentType?: string | undefined;
 };
 export type TarFileSpec = import("./config.js").TarFileSpec;
+export type GcsStorage = import("@google-cloud/storage").Storage;
+export type GcsBucket = import("@google-cloud/storage").Bucket;

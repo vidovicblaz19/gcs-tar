@@ -9,6 +9,7 @@ import {
 } from '../src/tar.js';
 import { resolveConfig } from '../src/config.js';
 import { TarGcsError, ErrCode } from '../src/errors.js';
+import { DEFAULT_CONCURRENCY } from '../src/concurrency.js';
 
 const GIB = 1024 ** 3;
 
@@ -258,6 +259,37 @@ describe('resolveConfig validation', () => {
     assert.deepEqual(cfg.files, files);
     assert.equal(cfg.workPrefix, 'work/');
     assert.equal(cfg.padPrefix, 'pads/');
+  });
+
+  it('resolves concurrency defaults, scalar, and per-phase values', () => {
+    const base = { bucket: {}, files: [], targetKey: 'archive.tar' };
+
+    assert.deepEqual(
+      resolveConfig(/** @type {any} */ (base)).concurrency,
+      { ...DEFAULT_CONCURRENCY },
+    );
+    assert.deepEqual(
+      resolveConfig(/** @type {any} */ ({ ...base, concurrency: 4 })).concurrency,
+      { metadata: 4, uploads: 4, compose: 4 },
+    );
+    assert.deepEqual(
+      resolveConfig(
+        /** @type {any} */ ({ ...base, concurrency: { metadata: 32, compose: 2 } }),
+      ).concurrency,
+      { metadata: 32, uploads: DEFAULT_CONCURRENCY.uploads, compose: 2 },
+    );
+  });
+
+  it('rejects invalid concurrency values', () => {
+    for (const concurrency of [0, -1, 1.5, '4', null, []]) {
+      expectInvalid({ concurrency }, 'concurrency');
+    }
+
+    expectInvalid({ concurrency: { uploads: 0 } }, 'concurrency.uploads');
+    expectInvalid({ concurrency: { metadata: -2 } }, 'concurrency.metadata');
+    expectInvalid({ concurrency: { compose: 2.5 } }, 'concurrency.compose');
+    expectInvalid({ concurrency: { metadata: '4' } }, 'concurrency.metadata');
+    expectInvalid({ concurrency: { parallel: 4 } }, 'concurrency.parallel');
   });
 });
 

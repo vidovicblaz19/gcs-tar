@@ -18,6 +18,7 @@ export function createTar(opts: TarGcsConfig): Promise<{
 }>;
 export type TarGcsConfig = import("./config.js").TarGcsConfig;
 export type TarFileSpec = import("./config.js").TarFileSpec;
+export type TarConcurrency = import("./config.js").TarConcurrency;
 export type ResolvedConfig = import("./config.js").ResolvedConfig;
 export type GcsBucket = import("./gcs.js").GcsBucket;
 export type GcsObjectInfo = import("./gcs.js").GcsObjectInfo;
