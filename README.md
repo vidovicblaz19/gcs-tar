@@ -44,7 +44,17 @@ npm install gcs-tar @google-cloud/storage
 
 `@google-cloud/storage` is a peer dependency — you bring your own instance.
 
-Node.js 18 or newer is required. CI tests Node 18, 20, 22, 24, and 26.
+### Supported versions
+
+| gcs-tar | Node.js | `@google-cloud/storage` |
+|---------|---------|-------------------------|
+| 1.x | >= 18 | `^7.0.0` or `^8.0.0` |
+| 2.0 (planned) | >= 22 | `^8.0.0` or `^9.0.0` |
+
+- `@google-cloud/storage` v8 requires Node.js 22 or newer. On Node.js 18 and 20, use v7 (`npm install @google-cloud/storage@^7`).
+- `@google-cloud/storage` v9 is not supported yet. It is a new major with open regressions around custom endpoints and emulator authentication, which this library's integration tests rely on; it will be adopted in 2.0 once those settle.
+- Node.js 18 and 20 are end-of-life upstream. gcs-tar 1.x keeps them working for existing users; 2.0 will require Node.js 22 or newer.
+- CI runs unit tests on Node.js 18, 20, 22, 24, and 26, and runs the integration suite against both `@google-cloud/storage` v7 and v8.
 
 TypeScript declarations are generated from the source JSDoc and published alongside the package, so both TypeScript and JavaScript consumers get autocomplete and type checking.
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0
+
+### Added
+- Support for `@google-cloud/storage` v8. The peer dependency range is now `^7.0.0 || ^8.0.0`, so consumers can use either major without a peer conflict.
+- CI installs and tests against both `@google-cloud/storage` v7 and v8, and runs the integration suite against each major.
+- README: documented the supported Node.js and `@google-cloud/storage` version matrix, including the planned 2.0 policy.
+
+### Changed
+- Node.js 18 and 20 remain supported in 1.x even though they are end-of-life upstream. Dropping them would be a breaking change, so it is reserved for 2.0. On Node.js 18 and 20, pair gcs-tar with `@google-cloud/storage` v7, since v8 requires Node.js 22 or newer.
+- `@google-cloud/storage` v9 is not supported yet. It is a new major with open regressions around custom endpoints and emulator authentication; it will be adopted in 2.0 once those settle.
+
 ## 1.2.0
 
 ### Added
