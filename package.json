@@ -1,6 +1,6 @@
 {
   "name": "gcs-tar",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Create tar archives from GCS objects using server-side compose — zero data transfer, near-zero CPU",
   "type": "module",
   "main": "./dist/index.js",
@@ -44,7 +44,7 @@
     "build:types": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p jsconfig.json --noEmit",
     "test": "node --test",
-    "test:unit": "node --test test/tar-unit.test.js test/low-memory-unit.test.js",
+    "test:unit": "node --test test/tar-unit.test.js test/low-memory-unit.test.js test/concurrency-unit.test.js",
     "test:integration": "node --test test/create-tar.test.js",
     "pretest:types": "npm run build:types",
     "test:types": "tsc -p tsconfig.types-test.json",
