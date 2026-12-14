@@ -1,4 +1,5 @@
 import { TarGcsError, ErrCode } from './errors.js';
+import { DEFAULT_CONCURRENCY } from './concurrency.js';
 
 /**
  * @typedef {import('./gcs.js').GcsBucket} GcsBucket
@@ -12,6 +13,15 @@ import { TarGcsError, ErrCode } from './errors.js';
  */
 
 /**
+ * Per-phase concurrency limits. Omitted keys use the library defaults.
+ *
+ * @typedef {object} TarConcurrency
+ * @property {number} [metadata] - Max concurrent metadata requests (default 16)
+ * @property {number} [uploads]  - Max concurrent header/part uploads (default 8)
+ * @property {number} [compose]  - Max concurrent compose batches (default 8)
+ */
+
+/**
  * @typedef {object} TarGcsConfig
  * @property {GcsBucket}            bucket      - GCS Bucket instance (required)
  * @property {(string|TarFileSpec)[]} files     - GCS object keys to include (required)
@@ -21,6 +31,7 @@ import { TarGcsError, ErrCode } from './errors.js';
  * @property {boolean}              [lowMemory] - Process files in pages (default false)
  * @property {boolean}              [validation] - Enable CRC32C validation on uploads (default true)
  * @property {boolean}              [largeFileSupport] - Use GNU base-256 for entries >= 8 GiB (default true; requires a reader that supports the GNU extension)
+ * @property {number|TarConcurrency} [concurrency] - Cap concurrent GCS work per phase (default 16/8/8)
  */
 
 /**
@@ -33,6 +44,7 @@ import { TarGcsError, ErrCode } from './errors.js';
  * @property {boolean}                 lowMemory
  * @property {boolean}                 validation
  * @property {boolean}                 largeFileSupport
+ * @property {{ metadata: number, uploads: number, compose: number }} concurrency
  */
 
 /**
@@ -58,6 +70,71 @@ function isNonEmptyString(value) {
  */
 function isNonNegativeSafeInteger(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is number}
+ */
+function isPositiveSafeInteger(value) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+/**
+ * Normalize the concurrency option into per-phase limits.
+ *
+ * @param {unknown} value
+ * @returns {{ metadata: number, uploads: number, compose: number }}
+ */
+function resolveConcurrency(value) {
+  if (value === undefined) return { ...DEFAULT_CONCURRENCY };
+
+  if (typeof value === 'number') {
+    if (!isPositiveSafeInteger(value)) {
+      throw invalidConfig(
+        'concurrency must be a positive integer or an object of positive integers.',
+        { field: 'concurrency', value },
+      );
+    }
+    return { metadata: value, uploads: value, compose: value };
+  }
+
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw invalidConfig(
+      'concurrency must be a positive integer or an object of positive integers.',
+      { field: 'concurrency', received: typeof value },
+    );
+  }
+
+  const limits = /** @type {Record<string, unknown>} */ (value);
+  /** @type {('metadata'|'uploads'|'compose')[]} */
+  const allowed = ['metadata', 'uploads', 'compose'];
+
+  for (const key of Object.keys(limits)) {
+    if (!allowed.some((name) => name === key)) {
+      throw invalidConfig(`concurrency.${key} is not a supported option.`, {
+        field: `concurrency.${key}`,
+        supported: allowed,
+      });
+    }
+  }
+
+  /** @type {{ metadata: number, uploads: number, compose: number }} */
+  const resolved = { ...DEFAULT_CONCURRENCY };
+
+  for (const key of allowed) {
+    const limit = limits[key];
+    if (limit === undefined) continue;
+    if (!isPositiveSafeInteger(limit)) {
+      throw invalidConfig(`concurrency.${key} must be a positive integer.`, {
+        field: `concurrency.${key}`,
+        value: limit,
+      });
+    }
+    resolved[key] = limit;
+  }
+
+  return resolved;
 }
 
 /**
@@ -166,6 +243,7 @@ export function resolveConfig(userOpts) {
 
   const workPrefix = (userOpts.workPrefix ?? 'tmp/gcs-tar/').replace(/\/?$/, '/');
   const padPrefix = (userOpts.padPrefix ?? `${workPrefix.replace(/\/$/, '')}-pad/`).replace(/\/?$/, '/');
+  const concurrency = resolveConcurrency(userOpts.concurrency);
 
   return {
     bucket: /** @type {GcsBucket} */ (userOpts.bucket),
@@ -176,5 +254,6 @@ export function resolveConfig(userOpts) {
     lowMemory: userOpts.lowMemory ?? false,
     validation: userOpts.validation ?? true,
     largeFileSupport: userOpts.largeFileSupport ?? true,
+    concurrency,
   };
 }

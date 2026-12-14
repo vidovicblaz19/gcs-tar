@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0
+
+### Added
+- `concurrency` option for `createTar`. Pass a positive integer to apply one cap to all GCS work, or `{ metadata, uploads, compose }` to tune each phase separately. Defaults remain 16 / 8 / 8.
+- Exported the `TarConcurrency` type.
+- Unit tests assert the in-flight limits for metadata, upload, and compose work, verify entry order in the composed archive, and check that user-provided per-phase limits are applied.
+
+### Changed
+- Metadata lookups, header/part uploads, and compose batches now run with bounded internal concurrency. Large archives no longer issue thousands of simultaneous requests, and header uploads that were previously sequential now overlap. Source object order in the archive is unchanged.
+- Config validation rejects non-positive-integer `concurrency` limits and unknown concurrency keys with `ErrCode.INVALID_CONFIG`.
+- Compose batch failures still surface as `AggregateError` with one entry per failed batch.
+
 ## 1.5.0
 
 ### Changed

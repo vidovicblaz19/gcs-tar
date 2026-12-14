@@ -28,6 +28,8 @@ For each file, a 512B tar header is uploaded. Padding (0–511B) is assembled fr
 
 Pad lookups are cached for the duration of a run, so each distinct padding size is resolved with a single existence check (and compose, if needed) no matter how many files share it.
 
+Metadata lookups, header uploads, and compose batches run with bounded internal concurrency (tunable via the `concurrency` option), so large archives neither flood the API with simultaneous requests nor upload parts strictly one at a time.
+
 ```
 ┌──────────┐  ┌──────────────┐  ┌────────┐
 │  header  │  │  source file │  │  pad   │  …  × N files  …  end-blocks
@@ -74,8 +76,11 @@ TypeScript declarations are generated from the source JSDoc and published alongs
 | `validation` | `boolean` | no | `true` | CRC32C integrity check on uploads |
 | `lowMemory` | `boolean` | no | `false` | Process files page-by-page |
 | `largeFileSupport` | `boolean` | no | `true` | GNU base-256 encoding for entries >= 8 GiB |
+| `concurrency` | `number \| { metadata?, uploads?, compose? }` | no | `16 / 8 / 8` | Caps concurrent GCS requests per phase |
 
 With `lowMemory: true`, files are resolved and composed one page at a time. Each page is composed into an intermediate segment using the same merge tree as the normal path, then the segments are stitched together. This reduces metadata memory usage and keeps every compose request within GCS's 32-source limit.
+
+`concurrency` controls how many GCS requests run at once. A positive integer applies the same cap to all three phases; an object tunes them separately (`metadata` lookups, header/part `uploads`, and `compose` batches). Defaults are 16, 8, and 8. Raise them to speed up very large archives, or lower them to reduce load on the project. Invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG`.
 
 Tar's classic octal size field tops out just under 8 GiB per entry. With `largeFileSupport` enabled (default), entries of 8 GiB or larger use GNU base-256 encoding. GNU tar and bsdtar support this, but some strict or legacy tar readers may not. Set `largeFileSupport: false` to reject such entries with `ErrCode.FILE_TOO_LARGE` instead. This limit is per entry; total archive size is still bounded by GCS's 5 TiB object limit.
 
@@ -91,7 +96,7 @@ Each entry in `files` can be a plain string (metadata fetched automatically) or 
 
 `size` and `mtime` are optional — the library fetches them from GCS if omitted.
 
-Each entry must be a non-empty string or an object with a non-empty `name`. `size`, when provided, must be a non-negative safe integer, and `mtime` must be a valid `Date`. `targetKey` must be a non-empty string; `workPrefix` and `padPrefix`, when provided, must be strings. Config and file specs are validated before any GCS requests, and invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and a `detail.field` naming the offending option.
+Each entry must be a non-empty string or an object with a non-empty `name`. `size`, when provided, must be a non-negative safe integer, and `mtime` must be a valid `Date`. `targetKey` must be a non-empty string; `workPrefix` and `padPrefix`, when provided, must be strings; and `concurrency`, when provided, must be a positive integer or an object of positive integers. Config and file specs are validated before any GCS requests, and invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and a `detail.field` naming the offending option.
 
 ## Operational limits
 

@@ -5,6 +5,7 @@ import {
   TarGcsError,
   ErrCode,
   type ErrCodeValue,
+  type TarConcurrency,
   type TarFileSpec,
   type TarGcsConfig,
 } from 'gcs-tar';
@@ -12,11 +13,13 @@ import type { Bucket } from '@google-cloud/storage';
 
 const bucket = null as unknown as Bucket;
 
+const concurrency: TarConcurrency = { metadata: 8, uploads: 4, compose: 2 };
 const spec: TarFileSpec = { name: 'a/b.txt', size: 3, mtime: new Date(0) };
 const config: TarGcsConfig = {
   bucket,
   files: ['a/b.txt', spec],
   targetKey: 'archive.tar',
+  concurrency,
 };
 
 const code: ErrCodeValue = ErrCode.INVALID_SIZE;

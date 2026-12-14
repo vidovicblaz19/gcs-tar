@@ -22,6 +22,23 @@ export type TarFileSpec = {
      */
     mtime?: Date | undefined;
 };
+/**
+ * Per-phase concurrency limits. Omitted keys use the library defaults.
+ */
+export type TarConcurrency = {
+    /**
+     * - Max concurrent metadata requests (default 16)
+     */
+    metadata?: number | undefined;
+    /**
+     * - Max concurrent header/part uploads (default 8)
+     */
+    uploads?: number | undefined;
+    /**
+     * - Max concurrent compose batches (default 8)
+     */
+    compose?: number | undefined;
+};
 export type TarGcsConfig = {
     /**
      * - GCS Bucket instance (required)
@@ -55,6 +72,10 @@ export type TarGcsConfig = {
      * - Use GNU base-256 for entries >= 8 GiB (default true; requires a reader that supports the GNU extension)
      */
     largeFileSupport?: boolean | undefined;
+    /**
+     * - Cap concurrent GCS work per phase (default 16/8/8)
+     */
+    concurrency?: number | TarConcurrency | undefined;
 };
 export type ResolvedConfig = {
     bucket: GcsBucket;
@@ -65,4 +86,9 @@ export type ResolvedConfig = {
     lowMemory: boolean;
     validation: boolean;
     largeFileSupport: boolean;
+    concurrency: {
+        metadata: number;
+        uploads: number;
+        compose: number;
+    };
 };
