@@ -9,7 +9,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // ---------------------------------------------------------------------------
 // CONFIG — edit these to match your bucket and the files you want to tar
 // ---------------------------------------------------------------------------
-const BUCKET = process.env.TAR_GCS_BUCKET || 'project-carrot-stag.firebasestorage.app';
+const BUCKET = process.env.TAR_GCS_BUCKET || 'your-bucket-name';
 const TARGET_KEY = process.env.TAR_GCS_TARGET || `gcs-tar-sandbox-${Date.now()}.tar`;
 
 // List exact GCS object keys to include — any paths, any prefixes, no grouping required
@@ -19,7 +19,10 @@ const FILES = [
   // 'completely/different/place/data.csv',
 ];
 
-const credentialsPath = resolve(__dirname, 'project-carrot-stag-firebase.json');
+// Service account key: point GOOGLE_APPLICATION_CREDENTIALS at a key file,
+// or place one at sandbox/service-account.json (ignored by git).
+const credentialsPath =
+  process.env.GOOGLE_APPLICATION_CREDENTIALS || resolve(__dirname, 'service-account.json');
 
 // ---------------------------------------------------------------------------
 

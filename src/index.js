@@ -104,7 +104,7 @@ async function processPage({ bucket, cfg, files, workBase, startIndex = 0 }) {
  */
 async function cleanup(bucket, workBase) {
   try {
-    await bucket.deleteFiles({ prefix: workBase });
+    await bucket.deleteFiles({ prefix: workBase, force: true });
   } catch {
     // best-effort — orphaned objects get cleaned by TTL
   }
