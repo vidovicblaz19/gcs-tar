@@ -5,8 +5,10 @@
 ### Added
 - Config and file specs are now validated before any GCS requests. Invalid `targetKey`, `workPrefix`, `padPrefix`, `files` entries, `size`, or `mtime` values throw `TarGcsError` with `ErrCode.INVALID_CONFIG`, and `error.detail.field` names the offending option.
 - Unit tests cover the main invalid config and file-spec cases.
+- Unit tests assert one `exists()`/`combine()` per distinct pad size, cache sharing across `lowMemory` pages, and no sharing between runs.
 
 ### Changed
+- Pad lookups are cached for the duration of one `createTar` run. `ensurePad` now performs at most one existence check or compose per distinct pad size instead of one per file, removing up to ~100k redundant metadata requests on large archives. The cache is created per run, so separate runs and buckets never share state.
 - Temporary-object cleanup now passes `force: true` to `deleteFiles`, so one failed delete no longer aborts the rest of the cleanup batch.
 - Sandbox example: replaced the hardcoded Firebase bucket and credentials file with the `TAR_GCS_BUCKET` and `GOOGLE_APPLICATION_CREDENTIALS` environment variables.
 

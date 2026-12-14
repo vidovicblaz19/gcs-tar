@@ -50,6 +50,8 @@ All source objects must be in the same bucket as the target. The target object i
 
 For each input object, `gcs-tar` uploads a 512-byte tar header. Padding (0–511 bytes) is assembled from cached zero-byte building blocks, and the archive ends with two 512-byte zero blocks. All parts are then composed server-side:
 
+Pad lookups are cached for the duration of a run, so each distinct padding size is resolved with a single existence check (and compose, if needed) no matter how many files share it.
+
 ```
 ┌──────────┐  ┌──────────────┐  ┌────────┐
 │  header  │  │  source file │  │  pad   │  …  × N files  …  end-blocks
