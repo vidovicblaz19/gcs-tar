@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+### Changed
+- Pad lookups are cached for the duration of one `createTar` run. `ensurePad` now performs at most one existence check or compose per distinct pad size instead of one per file, removing up to ~100k redundant metadata requests on large archives. The cache is created per run, so separate runs and buckets never share state.
+
+### Added
+- Unit tests assert one `exists()`/`combine()` per distinct pad size, cache sharing across `lowMemory` pages, and no sharing between runs.
+
 ## 1.4.0
 
 ### Added

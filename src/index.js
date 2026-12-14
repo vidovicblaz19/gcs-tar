@@ -51,10 +51,11 @@ async function resultMeta(bucket, key) {
  * @param {ResolvedConfig} opts.cfg
  * @param {GcsObjectInfo[]} opts.files
  * @param {string} opts.workBase
+ * @param {Map<number, Promise<string>>} opts.pads
  * @param {number} [opts.startIndex]
  * @returns {Promise<string[]>} compose source keys for this page
  */
-async function processPage({ bucket, cfg, files, workBase, startIndex = 0 }) {
+async function processPage({ bucket, cfg, files, workBase, pads, startIndex = 0 }) {
   /** @type {string[]} */
   const sources = [];
 
@@ -88,7 +89,7 @@ async function processPage({ bucket, cfg, files, workBase, startIndex = 0 }) {
     sources.push(f.name);
 
     const padLen = (pad512(f.size) - f.size) || 0;
-    const padKey = await ensurePad(bucket, cfg.padPrefix, padLen);
+    const padKey = await ensurePad(bucket, cfg.padPrefix, padLen, pads);
     if (padKey) {
       sources.push(padKey);
     }
@@ -128,12 +129,14 @@ export async function createTar(opts) {
   const bucket = cfg.bucket;
   const token = runToken();
   const workBase = `${cfg.workPrefix}${token}/`;
+  /** @type {Map<number, Promise<string>>} */
+  const pads = new Map();
 
   try {
     await ensureBasePads(bucket, cfg.padPrefix, { validation: cfg.validation });
 
     if (cfg.lowMemory) {
-      return await createTarLowMem(bucket, cfg, workBase);
+      return await createTarLowMem(bucket, cfg, workBase, pads);
     }
 
     const files = await resolveFiles(bucket, cfg.files);
@@ -143,7 +146,7 @@ export async function createTar(opts) {
       return await resultMeta(bucket, cfg.targetKey);
     }
 
-    const composeSources = await processPage({ bucket, cfg, files, workBase });
+    const composeSources = await processPage({ bucket, cfg, files, workBase, pads });
     composeSources.push(`${cfg.padPrefix}512`);
     composeSources.push(`${cfg.padPrefix}512`);
 
@@ -161,9 +164,10 @@ export async function createTar(opts) {
  * @param {import('./gcs.js').GcsBucket} bucket
  * @param {ResolvedConfig} cfg
  * @param {string} workBase
+ * @param {Map<number, Promise<string>>} pads
  * @returns {Promise<{ key: string, size: string, crc32c: string }>}
  */
-async function createTarLowMem(bucket, cfg, workBase) {
+async function createTarLowMem(bucket, cfg, workBase, pads) {
   /** @type {string[]} */
   const intermediates = [];
   let fileCount = 0;
@@ -175,6 +179,7 @@ async function createTarLowMem(bucket, cfg, workBase) {
         cfg,
         files: page,
         workBase,
+        pads,
         startIndex: fileCount,
       });
       fileCount += page.length;

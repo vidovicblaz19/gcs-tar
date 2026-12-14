@@ -23,6 +23,7 @@ class FakeFile {
   }
 
   async exists() {
+    this.bucket.existsCalls.push(this.name);
     return [this.bucket.objects.has(this.name)];
   }
 
@@ -52,9 +53,13 @@ class FakeBucket {
     this.sizes = new Map();
     /** @type {string[][]} */
     this.combineCalls = [];
+    /** @type {string[]} */
+    this.combineTargets = [];
     this.maxCombineSources = 0;
     /** @type {{ prefix?: string, force?: boolean }[]} */
     this.deleteCalls = [];
+    /** @type {string[]} */
+    this.existsCalls = [];
     this.updated = new Date('2026-01-01T00:00:00Z');
   }
 
@@ -94,6 +99,7 @@ class FakeBucket {
     });
 
     const key = typeof destination === 'string' ? destination : destination.name;
+    this.combineTargets.push(key);
     this.objects.set(key, Buffer.concat(chunks));
     return [this.file(key)];
   }
@@ -193,6 +199,83 @@ describe('createTar cleanup', () => {
       assert.equal(call.force, true);
       assert.match(String(call.prefix), /^tmp\/gcs-tar\//);
     }
+  });
+});
+
+describe('createTar pad cache', () => {
+  /**
+   * @param {number} size
+   * @returns {number}
+   */
+  function padSize(size) {
+    return (512 - (size % 512)) % 512;
+  }
+
+  it('checks and composes each distinct pad size once per run', async () => {
+    const bucket = new FakeBucket();
+    const sizes = [1, 2, 3, 511, 512, 1000];
+    const files = sizes.map((size, i) => {
+      const name = `pad-${i}.bin`;
+      bucket.objects.set(name, Buffer.alloc(size));
+      return name;
+    });
+    const expectedPads = new Set(sizes.map(padSize).filter((size) => size > 0));
+
+    await createTar({
+      bucket: /** @type {any} */ (bucket),
+      files,
+      targetKey: 'output.tar',
+      validation: false,
+    });
+
+    assert.equal(expectedPads.size, 5);
+    assert.equal(bucket.existsCalls.length, expectedPads.size);
+    assert.equal(new Set(bucket.existsCalls).size, expectedPads.size);
+
+    const padCombines = bucket.combineTargets.filter((key) =>
+      key.startsWith('tmp/gcs-tar-pad/sz/'),
+    );
+    assert.equal(padCombines.length, expectedPads.size);
+    assert.equal(new Set(padCombines).size, expectedPads.size);
+  });
+
+  it('shares the cache across lowMemory pages', async () => {
+    const bucket = new FakeBucket();
+    const files = Array.from({ length: 510 }, (_, i) => `page-${i}.bin`);
+    for (const name of files) bucket.objects.set(name, Buffer.from('x'));
+
+    await createTar({
+      bucket: /** @type {any} */ (bucket),
+      files,
+      targetKey: 'output.tar',
+      lowMemory: true,
+      validation: false,
+    });
+
+    assert.deepEqual(bucket.existsCalls, ['tmp/gcs-tar-pad/sz/511']);
+    const padCombines = bucket.combineTargets.filter((key) =>
+      key.startsWith('tmp/gcs-tar-pad/sz/'),
+    );
+    assert.equal(padCombines.length, 1);
+  });
+
+  it('does not share pad lookups between runs', async () => {
+    const bucket = new FakeBucket();
+    bucket.objects.set('file.bin', Buffer.from('x'));
+
+    for (let i = 0; i < 2; i++) {
+      await createTar({
+        bucket: /** @type {any} */ (bucket),
+        files: ['file.bin'],
+        targetKey: `output-${i}.tar`,
+        validation: false,
+      });
+    }
+
+    assert.deepEqual(bucket.existsCalls, [
+      'tmp/gcs-tar-pad/sz/511',
+      'tmp/gcs-tar-pad/sz/511',
+    ]);
   });
 });
 
