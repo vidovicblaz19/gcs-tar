@@ -146,7 +146,7 @@ async function cleanup(bucket, workBase) {
  * @param {TarGcsConfig} opts
  * @returns {Promise<{ key: string, size: string, crc32c: string }>}
  *
- * @throws {TarGcsError}  on invalid config
+ * @throws {TarGcsError}  on invalid config or file specs
  * @throws {AggregateError}  when compose batching fails
  * @throws GCS API errors pass through unwrapped
  */
