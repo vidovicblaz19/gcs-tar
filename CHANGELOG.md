@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0
+
+### Added
+- Support for `@google-cloud/storage` v9. The peer dependency range is now `^7.0.0 || ^8.0.0 || ^9.0.0`. v9 requires Node.js 22 or newer.
+- CI now installs and tests against `@google-cloud/storage` v9 in addition to v7 and v8 for both unit and integration suites.
+
+### Changed
+- Integration test setup supplies an explicit unauthenticated `authClient` so the fake GCS emulator works across v7, v8, and v9.
+- README: updated the supported version matrix to include `@google-cloud/storage` v9.
+
 ## 1.3.0
 
 ### Added
