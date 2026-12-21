@@ -1,8 +1,28 @@
 # gcs-tar
 
-Create tar archives from GCS objects using [server-side compose](https://cloud.google.com/storage/docs/composite-objects) — **zero data transfer, near-zero CPU**.
+Create tar archives from Google Cloud Storage objects using [server-side compose](https://cloud.google.com/storage/docs/composite-objects) — **zero data transfer, near-zero CPU**.
 
-Instead of downloading files to build a tar locally, the library uploads tiny 512B tar headers and composes them together with source objects entirely on GCS. Files of any size — terabytes included — are referenced in-place.
+Instead of downloading objects and building an archive locally, `gcs-tar` uploads small 512-byte tar headers and composes them with the original source objects entirely inside GCS. Source data is referenced in place, so object size does not matter (up to GCS's 5 TiB object limit).
+
+## Features
+
+- **Server-side composition** — no object data is downloaded or re-uploaded.
+- **Any number of files** — sources are combined with a parallel merge tree that respects GCS's 32-source compose limit.
+- **Long filenames** — names of 100+ UTF-8 bytes are preserved using GNU tar LongLink records.
+- **Large files** — entries of 8 GiB or larger are supported via GNU base-256 size encoding.
+- **Reusable padding** — zero-fill padding is assembled from cached power-of-two objects and shared across runs.
+- **Low-memory mode** — optionally resolves and composes large file lists page by page.
+- **TypeScript support** — type declarations are generated from the source JSDoc.
+
+## Installation
+
+```bash
+npm install gcs-tar @google-cloud/storage
+```
+
+`@google-cloud/storage` is a peer dependency; you provide and configure your own `Storage` instance.
+
+## Quick start
 
 ```js
 import { Storage } from '@google-cloud/storage';
@@ -10,7 +30,7 @@ import { createTar } from 'gcs-tar';
 
 const bucket = new Storage().bucket('my-bucket');
 
-await createTar({
+const result = await createTar({
   bucket,
   files: [
     'photos/vacation/img001.jpg',
@@ -19,12 +39,16 @@ await createTar({
   ],
   targetKey: 'archive.tar',
 });
+
+console.log(result);
 // => { key: 'archive.tar', size: '15204352', crc32c: 'abc123==' }
 ```
 
+All source objects must be in the same bucket as the target. The target object is overwritten if it already exists.
+
 ## How it works
 
-For each file, a 512B tar header is uploaded. Padding (0–511B) is assembled from pre-cached zero-blocks. All parts — headers, source files, pads, end-of-archive — are composed server-side using GCS's compose API (up to 32 parts per call, batched in a merge tree for larger sets).
+For each input object, `gcs-tar` uploads a 512-byte tar header. Padding (0–511 bytes) is assembled from cached zero-byte building blocks, and the archive ends with two 512-byte zero blocks. All parts are then composed server-side:
 
 ```
 ┌──────────┐  ┌──────────────┐  ┌────────┐
@@ -36,96 +60,123 @@ For each file, a 512B tar header is uploaded. Padding (0–511B) is assembled fr
   as object     source bucket     zero-fill
 ```
 
-## Install
+If the resulting part list exceeds 32 entries, `gcs-tar` composes it in parallel batches at each level of a merge tree until a single object remains. Intermediate compose objects and headers are removed on a best-effort basis when the call finishes.
 
-```
-npm install gcs-tar @google-cloud/storage
-```
-
-`@google-cloud/storage` is a peer dependency — you bring your own instance.
-
-### Supported versions
+## Compatibility
 
 | gcs-tar | Node.js | `@google-cloud/storage` |
 |---------|---------|-------------------------|
-| 1.x | >= 18 | `^7.0.0` or `^8.0.0` |
+| 1.x (current) | >= 18 | `^7.0.0` or `^8.0.0` |
 | 2.0 (planned) | >= 22 | `^8.0.0` or `^9.0.0` |
 
-- `@google-cloud/storage` v8 requires Node.js 22 or newer. On Node.js 18 and 20, use v7 (`npm install @google-cloud/storage@^7`).
-- `@google-cloud/storage` v9 is not supported yet. It is a new major with open regressions around custom endpoints and emulator authentication, which this library's integration tests rely on; it will be adopted in 2.0 once those settle.
+- `@google-cloud/storage` v8 requires Node.js 22 or newer. On Node.js 18 and 20, install v7 (`npm install @google-cloud/storage@^7`).
+- `@google-cloud/storage` v9 is not supported yet. It is a new major with open regressions around custom endpoints and emulator authentication, which this library's integration tests rely on; adoption is planned for 2.0 once those settle.
 - Node.js 18 and 20 are end-of-life upstream. gcs-tar 1.x keeps them working for existing users; 2.0 will require Node.js 22 or newer.
-- CI runs unit tests on Node.js 18, 20, 22, 24, and 26, and runs the integration suite against both `@google-cloud/storage` v7 and v8.
 
-TypeScript declarations are generated from the source JSDoc and published alongside the package, so both TypeScript and JavaScript consumers get autocomplete and type checking.
+CI runs unit tests on Node.js 18, 20, 22, 24, and 26, and runs the integration suite against both `@google-cloud/storage` v7 and v8.
 
 ## API
 
 ### `createTar(opts)`
 
+Creates a tar archive from GCS objects and returns its metadata.
+
 | Option | Type | Required | Default | Description |
 |--------|------|----------|---------|-------------|
-| `bucket` | `Bucket` | yes | — | GCS Bucket instance |
-| `files` | `(string \| TarFileSpec)[]` | yes | — | Object keys to include |
-| `targetKey` | `string` | yes | — | Destination key for the tar |
-| `workPrefix` | `string` | no | `"tmp/gcs-tar/"` | Temp work directory prefix |
-| `padPrefix` | `string` | no | `"tmp/gcs-tar-pad/"` | Pad object cache prefix |
-| `validation` | `boolean` | no | `true` | CRC32C integrity check on uploads |
-| `lowMemory` | `boolean` | no | `false` | Process files page-by-page |
-| `largeFileSupport` | `boolean` | no | `true` | GNU base-256 encoding for entries >= 8 GiB |
+| `bucket` | `Bucket` | yes | — | GCS `Bucket` instance containing all sources and the target |
+| `files` | `(string \| TarFileSpec)[]` | yes | — | Objects to include in the archive, in order |
+| `targetKey` | `string` | yes | — | Destination key for the `.tar` object |
+| `workPrefix` | `string` | no | `"tmp/gcs-tar/"` | Prefix for temporary headers and intermediate compose objects |
+| `padPrefix` | `string` | no | `"tmp/gcs-tar-pad/"` | Prefix for cached zero-fill pad objects; derived from `workPrefix` |
+| `validation` | `boolean` | no | `true` | Enable CRC32C integrity validation on uploaded objects |
+| `lowMemory` | `boolean` | no | `false` | Resolve and compose files page by page |
+| `largeFileSupport` | `boolean` | no | `true` | Use GNU base-256 encoding for entries of 8 GiB or larger |
 
-With `lowMemory: true`, files are resolved and composed one page at a time. Each page is composed into an intermediate segment using the same merge tree as the normal path, then the segments are stitched together. This reduces metadata memory usage and keeps every compose request within GCS's 32-source limit.
+If `padPrefix` is not set, it defaults to `<workPrefix without trailing slash>-pad/`.
 
-Tar's classic octal size field tops out just under 8 GiB per entry. With `largeFileSupport` enabled (default), entries of 8 GiB or larger use GNU base-256 encoding. GNU tar and bsdtar support this, but some strict or legacy tar readers may not. Set `largeFileSupport: false` to reject such entries with `ErrCode.FILE_TOO_LARGE` instead. This limit is per entry; total archive size is still bounded by GCS's 5 TiB object limit.
-
-Returns: `Promise<{ key: string, size: string, crc32c: string }>`
+**Returns** `Promise<{ key: string, size: string, crc32c: string }>` — the target key and its GCS metadata. `size` is returned as a decimal string; `crc32c` is the object's base64 CRC32C checksum.
 
 #### File specs
 
-Each entry in `files` can be a plain string (metadata fetched automatically) or an object:
+Each entry in `files` is either a GCS object key (metadata is fetched automatically) or a spec object:
 
 ```js
-{ name: 'path/to/file', size: 12345, mtime: new Date() }
+{
+  name: 'path/to/file',
+  size: 12345,           // optional
+  mtime: new Date(),     // optional
+}
 ```
 
-`size` and `mtime` are optional — the library fetches them from GCS if omitted.
+- When `size` is omitted, `size` and `updated` time are read from GCS metadata (an explicit `mtime` is used only as a fallback for the timestamp).
+- When `size` is provided, no metadata request is made, and `mtime` defaults to the current time.
+
+#### Low-memory mode
+
+With `lowMemory: true`, `files` is processed in pages of 500 entries. Each page is composed into an intermediate segment using the same merge tree, and the segments are stitched into the final archive. This bounds metadata memory usage and keeps every compose request within GCS's 32-source limit.
+
+#### Large files
+
+Tar's classic octal size field supports up to 8,589,934,591 bytes (just under 8 GiB) per entry. With `largeFileSupport: true` (default), larger entries use GNU base-256 encoding, supported by GNU tar and bsdtar but not by some strict or legacy tar readers. Set `largeFileSupport: false` to reject such entries with `ErrCode.FILE_TOO_LARGE` instead. This limit applies per entry; the total archive is bounded by GCS's 5 TiB object limit.
+
+## Errors
+
+`TarGcsError` is thrown for invalid configuration and invalid tar metadata. It extends `Error` and exposes:
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `name` | `string` | Always `"TarGcsError"` |
+| `code` | `ErrCodeValue` | One of the codes below |
+| `detail` | `Record<string, unknown>` | Structured context about the failure |
+
+| Code | `ErrCode` property | When it is thrown |
+|------|--------------------|-------------------|
+| `ERR_INVALID_CONFIG` | `ERR_INVALID_CONFIG` | Missing or invalid `bucket`, `files`, or `targetKey` |
+| `ERR_INVALID_SIZE` | `INVALID_SIZE` | An entry size is negative or not a safe integer |
+| `ERR_FILE_TOO_LARGE` | `FILE_TOO_LARGE` | An entry exceeds the octal size limit with `largeFileSupport: false` |
+
+`ErrCode` also exports `COMPOSE_ALL` (`ERR_COMPOSE_ALL`), which is reserved for compose failures. Batched compose failures currently throw an `AggregateError` whose `errors` array contains each underlying GCS error; single-batch compose failures and all other GCS API errors propagate unchanged.
 
 ## Operational limits
 
 `createTar` relies on the GCS compose API, which imposes constraints beyond this library:
 
-- **Same bucket:** all files must be in the bucket passed as `bucket`.
-- **Same storage class:** all source objects must use the same storage class. GCS compose rejects mixed storage classes.
-- **Temporary object class:** headers and pads are uploaded using the bucket's default storage class. If the sources use a different class, compose will fail. Use a bucket whose default class matches the sources, or keep sources in the bucket default class.
+- **Same bucket:** all source objects and the target must live in the bucket passed as `bucket`.
+- **Same storage class:** all source objects must share one storage class; GCS compose rejects mixed classes. Temporary headers and pads are uploaded using the bucket's default storage class, so sources using a different class will fail to compose. Use a bucket whose default class matches the sources, or keep sources in the bucket's default class.
 - **Non-Standard classes:** composing Nearline, Coldline, or Archive objects can incur retrieval and early-deletion charges, and temporary objects inherit the same class. GCS recommends Standard storage for compose operations.
-- **Maximum size:** the final composed tar is limited to 5 TiB, GCS's maximum object size.
-- **Source immutability:** do not overwrite or delete source objects while `createTar` is running. Headers are based on metadata fetched before compose; source generations are not currently pinned, so changing a source can produce an invalid archive.
-- **Versioning and soft delete:** cleanup is best-effort. With Object Versioning or soft delete enabled, deleted temporary objects may become noncurrent or soft-deleted and still incur storage costs. Keep lifecycle rules on `workPrefix` and `padPrefix`; see [Cleanup](#cleanup).
+- **Maximum size:** the final tar is limited to 5 TiB, GCS's maximum object size.
+- **Source immutability:** do not overwrite or delete source objects while `createTar` is running. Headers are built from metadata fetched before compose and source generations are not pinned, so modifying a source can produce an invalid archive.
+- **Versioning and soft delete:** cleanup is best-effort. With Object Versioning or soft delete enabled, deleted temporary objects may become noncurrent or soft-deleted and continue to incur storage costs. Configure lifecycle rules on `workPrefix` and `padPrefix` (see [Cleanup](#cleanup)).
 
 ### Permissions
 
-The caller needs:
+The caller needs the following IAM permissions:
 
-- `storage.objects.get` on source objects
-- `storage.objects.create` on the bucket for headers, pads, and the target
-- `storage.objects.delete` for temporary-object cleanup and overwriting an existing target
-- `storage.objects.list` for pad discovery
+| Permission | Required for |
+|------------|--------------|
+| `storage.objects.get` | Reading source object metadata |
+| `storage.objects.create` | Uploading headers, pads, and the target |
+| `storage.objects.delete` | Cleaning up temporary objects and overwriting an existing target |
+| `storage.objects.list` | Discovering existing pad objects |
 
-A role that grants these permissions, such as `roles/storage.objectUser`, is sufficient.
+A role such as `roles/storage.objectUser` grants all of these permissions.
 
 ## Cleanup
 
-The library creates temporary objects under `workPrefix` (default `tmp/gcs-tar/`) — headers, intermediate merges — and cached zero-fill padding objects under `padPrefix` (default `tmp/gcs-tar-pad/sz/`). These are **not** auto-cleaned up.
+`createTar` creates temporary objects under `workPrefix` (default `tmp/gcs-tar/`) — headers and intermediate merges — and cached zero-fill objects under `padPrefix` (default `tmp/gcs-tar-pad/`, including the `sz/` cache). Work objects are cleaned up on a best-effort basis; cached pad objects are intentionally kept for reuse across runs. Neither is guaranteed to be removed automatically.
 
-Recommended: set a **lifecycle rule** on your bucket to delete objects older than 24 hours:
+Configure a **lifecycle rule** on the bucket to delete both prefixes after 24 hours:
 
-```
-tmp/gcs-tar/       → delete after 24 hours
-tmp/gcs-tar-pad/sz/ → delete after 24 hours
-```
+| Prefix | Rule |
+|--------|------|
+| `tmp/gcs-tar/` | Delete objects older than 24 hours |
+| `tmp/gcs-tar-pad/` | Delete objects older than 24 hours |
 
-## `TarGcsError`
+If you customize `workPrefix` or `padPrefix`, apply the same rules to your custom prefixes.
 
-Thrown for invalid config (missing `bucket`, `files`, or `targetKey`), invalid entry sizes, and entries that exceed tar's octal size limit when `largeFileSupport` is disabled. Check `error.code` for `ErrCode.INVALID_CONFIG`, `ErrCode.INVALID_SIZE`, or `ErrCode.FILE_TOO_LARGE`.
+## TypeScript
+
+TypeScript declarations are generated from the source JSDoc and published with the package (`types` and `exports.types`), so both TypeScript and JavaScript consumers get autocomplete and type checking. The package exports `createTar`, `TarGcsError`, `ErrCode`, and the types `TarGcsConfig`, `TarFileSpec`, and `ErrCodeValue`.
 
 ## License
 
