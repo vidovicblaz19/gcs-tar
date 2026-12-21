@@ -64,13 +64,9 @@ If the resulting part list exceeds 32 entries, `gcs-tar` composes it in parallel
 
 ## Compatibility
 
-| gcs-tar | Node.js | `@google-cloud/storage` |
-|---------|---------|-------------------------|
-| 1.4.x (current) | >= 18 | `^7.0.0` or `^8.0.0`; `^9.0.0` on Node.js >= 22 |
-| 2.0 (planned) | >= 22 | `^8.0.0` or `^9.0.0` |
+gcs-tar requires Node.js 18 or newer and supports `@google-cloud/storage` v7, v8, and v9.
 
-- `@google-cloud/storage` v8 and v9 require Node.js 22 or newer. On Node.js 18 and 20, install v7 (`npm install @google-cloud/storage@^7`).
-- Node.js 18 and 20 are end-of-life upstream. gcs-tar 1.x keeps them working for existing users; 2.0 will require Node.js 22 or newer.
+- `@google-cloud/storage` v8 and v9 require Node.js 22 or newer. On Node.js 18 and 20, use v7 (`npm install @google-cloud/storage@^7`).
 
 CI runs unit tests on Node.js 18, 20, 22, 24, and 26, and runs the integration suite against `@google-cloud/storage` v7, v8, and v9.
 
