@@ -1,4 +1,8 @@
 /**
+ * @typedef {import('@google-cloud/storage').Storage} GcsStorage
+ * @typedef {import('@google-cloud/storage').Bucket} GcsBucket
+ */
+/**
  * @typedef {object} GcsObjectInfo
  * @property {string} name
  * @property {number} size
@@ -45,9 +49,9 @@ export function uploadBuffer(bucket: GcsBucket, key: string, buffer: Buffer, opt
 }): Promise<void>;
 /**
  * Compose an arbitrary number of source objects using a parallel
- * merge tree.  Sources are split into batches of ≤32, all batches
- * at a level are composed in parallel, and the process repeats until
- * a single destination object remains.
+ * merge tree. Sources are split into batches of ≤32, batches at each
+ * level are composed with bounded concurrency, and the process repeats
+ * until a single destination object remains.
  *
  * On batch failure at any level, successfully-created intermediates
  * at that level are cleaned and an AggregateError is thrown with
@@ -64,6 +68,8 @@ export function uploadBuffer(bucket: GcsBucket, key: string, buffer: Buffer, opt
  * @returns {Promise<void>}
  */
 export function composeAll(bucket: GcsBucket, sources: string[], destination: string, intBase: string, limit?: number): Promise<void>;
+export type GcsStorage = import("@google-cloud/storage").Storage;
+export type GcsBucket = import("@google-cloud/storage").Bucket;
 export type GcsObjectInfo = {
     name: string;
     size: number;
@@ -73,5 +79,3 @@ export type GcsObjectInfo = {
     contentType?: string | undefined;
 };
 export type TarFileSpec = import("./config.js").TarFileSpec;
-export type GcsStorage = import("@google-cloud/storage").Storage;
-export type GcsBucket = import("@google-cloud/storage").Bucket;

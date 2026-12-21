@@ -3,7 +3,7 @@
 ## 1.5.0
 
 ### Added
-- `concurrency` option for `createTar`. Pass a positive integer to apply one cap to all GCS work, or `{ metadata, uploads, compose }` to tune each phase separately. Defaults remain 16 / 8 / 8.
+- `concurrency` option for `createTar`. Pass a positive integer to apply one cap to all GCS work, or `{ metadata, uploads, compose }` to tune each phase separately. Defaults are 16 / 8 / 8.
 - Exported the `TarConcurrency` type.
 - Config and file specs are now validated before any GCS requests. Invalid `targetKey`, `workPrefix`, `padPrefix`, `files` entries, `size`, `mtime`, or `concurrency` values throw `TarGcsError` with `ErrCode.INVALID_CONFIG`, and `error.detail.field` names the offending option.
 - Unit tests cover the main invalid config and file-spec cases.

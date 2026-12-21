@@ -138,7 +138,7 @@ function resolveConcurrency(value) {
 }
 
 /**
- * Merge user options with defaults. Validates required fields and file specs.
+ * Merge user options with defaults. Validates required fields, options, and file specs.
  * padPrefix is derived from workPrefix by appending "-pad" unless overridden.
  *
  * @param {TarGcsConfig} userOpts

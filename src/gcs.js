@@ -1,13 +1,13 @@
-/**
- * @typedef {import('@google-cloud/storage').Storage} GcsStorage
- * @typedef {import('@google-cloud/storage').Bucket} GcsBucket
- */
-
 import {
   mapLimit,
   METADATA_CONCURRENCY,
   COMPOSE_CONCURRENCY,
 } from './concurrency.js';
+
+/**
+ * @typedef {import('@google-cloud/storage').Storage} GcsStorage
+ * @typedef {import('@google-cloud/storage').Bucket} GcsBucket
+ */
 
 /**
  * @typedef {object} GcsObjectInfo
@@ -101,9 +101,9 @@ export async function uploadBuffer(bucket, key, buffer, opts) {
 
 /**
  * Compose an arbitrary number of source objects using a parallel
- * merge tree.  Sources are split into batches of ≤32, all batches
- * at a level are composed in parallel, and the process repeats until
- * a single destination object remains.
+ * merge tree. Sources are split into batches of ≤32, batches at each
+ * level are composed with bounded concurrency, and the process repeats
+ * until a single destination object remains.
  *
  * On batch failure at any level, successfully-created intermediates
  * at that level are cleaned and an AggregateError is thrown with

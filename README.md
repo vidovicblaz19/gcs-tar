@@ -51,10 +51,6 @@ All source objects must be in the same bucket as the target. The target object i
 
 For each input object, `gcs-tar` uploads a 512-byte tar header. Padding (0–511 bytes) is assembled from cached zero-byte building blocks, and the archive ends with two 512-byte zero blocks. All parts are then composed server-side:
 
-Pad lookups are cached for the duration of a run, so each distinct padding size is resolved with a single existence check (and compose, if needed) no matter how many files share it.
-
-Metadata lookups, header uploads, and compose batches run with bounded internal concurrency (tunable via the `concurrency` option), so large archives neither flood the API with simultaneous requests nor upload parts strictly one at a time.
-
 ```
 ┌──────────┐  ┌──────────────┐  ┌────────┐
 │  header  │  │  source file │  │  pad   │  …  × N files  …  end-blocks
@@ -66,6 +62,8 @@ Metadata lookups, header uploads, and compose batches run with bounded internal 
 ```
 
 If the resulting part list exceeds 32 entries, `gcs-tar` composes it in parallel batches at each level of a merge tree until a single object remains. Intermediate compose objects and headers are removed on a best-effort basis when the call finishes.
+
+Pad lookups are cached for the duration of a run, so each distinct padding size is resolved with a single existence check (and compose, if needed) no matter how many files share it. Metadata lookups, header uploads, and compose batches run with bounded internal concurrency (tunable via the `concurrency` option), so large archives neither flood the API with simultaneous requests nor upload parts strictly one at a time.
 
 ## Compatibility
 
@@ -112,7 +110,9 @@ Each entry in `files` is either a GCS object key (metadata is fetched automatica
 - When `size` is omitted, `size` and `updated` time are read from GCS metadata (an explicit `mtime` is used only as a fallback for the timestamp).
 - When `size` is provided, no metadata request is made, and `mtime` defaults to the current time.
 
-Each entry must be a non-empty string or an object with a non-empty `name`. `size`, when provided, must be a non-negative safe integer, and `mtime` must be a valid `Date`. `targetKey` must be a non-empty string; `workPrefix` and `padPrefix`, when provided, must be strings; and `concurrency`, when provided, must be a positive integer or an object of positive integers. Config and file specs are validated before any GCS requests, and invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and a `detail.field` naming the offending option.
+#### Validation
+
+Config and file specs are validated before any GCS requests are made. Each entry must be a non-empty string or an object with a non-empty `name`; `size`, when provided, must be a non-negative safe integer; `mtime`, when provided, must be a valid `Date`; `targetKey` must be a non-empty string; `workPrefix` and `padPrefix`, when provided, must be strings; and `concurrency`, when provided, must be a positive integer or an object of positive integers. Invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and a `detail.field` naming the offending option.
 
 #### Low-memory mode
 
