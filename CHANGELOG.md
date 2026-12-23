@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.2
+
+### Changed
+
+- Added Dependabot configuration for npm dependencies and GitHub Actions.
+
 ## 2.0.1
 
 ### Changed
