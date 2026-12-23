@@ -84,6 +84,20 @@ function isUnderPrefix(key, prefix) {
  * @param {unknown} value
  * @returns {boolean}
  */
+function isBucketLike(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const candidate = /** @type {Record<string, unknown>} */ (value);
+  return (
+    typeof candidate.file === 'function' &&
+    typeof candidate.combine === 'function' &&
+    typeof candidate.getFiles === 'function'
+  );
+}
+
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
 function isNonNegativeSafeInteger(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
@@ -182,6 +196,13 @@ export function resolveConfig(userOpts) {
     );
   }
 
+  if (!isBucketLike(userOpts.bucket)) {
+    throw invalidConfig(
+      'bucket must be a GCS Bucket-like object (file, combine, and getFiles methods required).',
+      { field: 'bucket', received: typeof userOpts.bucket },
+    );
+  }
+
   if (!isNonEmptyString(userOpts.targetKey)) {
     throw invalidConfig('targetKey must be a non-empty string.', {
       field: 'targetKey',
@@ -196,18 +217,32 @@ export function resolveConfig(userOpts) {
     });
   }
 
-  if (userOpts.workPrefix !== undefined && typeof userOpts.workPrefix !== 'string') {
-    throw invalidConfig('workPrefix must be a string when provided.', {
+  if (userOpts.workPrefix !== undefined && !isNonEmptyString(userOpts.workPrefix)) {
+    throw invalidConfig('workPrefix must be a non-empty string when provided.', {
       field: 'workPrefix',
       received: typeof userOpts.workPrefix,
     });
   }
 
-  if (userOpts.padPrefix !== undefined && typeof userOpts.padPrefix !== 'string') {
-    throw invalidConfig('padPrefix must be a string when provided.', {
+  if (userOpts.padPrefix !== undefined && !isNonEmptyString(userOpts.padPrefix)) {
+    throw invalidConfig('padPrefix must be a non-empty string when provided.', {
       field: 'padPrefix',
       received: typeof userOpts.padPrefix,
     });
+  }
+
+  for (const field of /** @type {const} */ ([
+    'lowMemory',
+    'validation',
+    'largeFileSupport',
+  ])) {
+    const value = userOpts[field];
+    if (value !== undefined && typeof value !== 'boolean') {
+      throw invalidConfig(`${field} must be a boolean when provided.`, {
+        field,
+        received: typeof value,
+      });
+    }
   }
 
   for (let i = 0; i < userOpts.files.length; i++) {

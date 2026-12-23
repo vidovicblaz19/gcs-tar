@@ -3,6 +3,7 @@ import {
   METADATA_CONCURRENCY,
   COMPOSE_CONCURRENCY,
 } from './concurrency.js';
+import { DEFAULT_PAGE_SIZE, MAX_COMPOSE_SOURCES } from './limits.js';
 
 /**
  * @typedef {import('@google-cloud/storage').Storage} GcsStorage
@@ -49,6 +50,36 @@ export async function resolveFiles(bucket, entries, limit = METADATA_CONCURRENCY
 }
 
 /**
+ * @param {unknown} value
+ * @returns {number | undefined}
+ */
+function parseSize(value) {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {Date | undefined}
+ */
+function toValidDate(value) {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? undefined : value;
+  }
+  if (typeof value === 'string' || typeof value === 'number') {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  }
+  return undefined;
+}
+
+/**
  * @param {GcsBucket} bucket
  * @param {string} name
  * @param {Date} [fallbackMtime]
@@ -56,10 +87,12 @@ export async function resolveFiles(bucket, entries, limit = METADATA_CONCURRENCY
  */
 async function resolveOne(bucket, name, fallbackMtime) {
   const [metadata] = await bucket.file(name).getMetadata();
+  const updated =
+    toValidDate(metadata.updated) ?? toValidDate(fallbackMtime) ?? new Date();
   return {
     name,
-    size: Number(metadata.size ?? 0),
-    updated: metadata.updated ? new Date(metadata.updated) : (fallbackMtime ?? new Date()),
+    size: parseSize(metadata.size) ?? 0,
+    updated,
   };
 }
 
@@ -76,12 +109,29 @@ export async function* resolveFilesPaged(
   bucket,
   entries,
   limit = METADATA_CONCURRENCY,
-  pageSize = 500,
+  pageSize = DEFAULT_PAGE_SIZE,
 ) {
   for (let i = 0; i < entries.length; i += pageSize) {
     const page = entries.slice(i, i + pageSize);
     yield resolveFiles(bucket, page, limit);
   }
+}
+
+/**
+ * Read result metadata for a composed tar object.
+ *
+ * @param {GcsBucket} bucket
+ * @param {string} key
+ * @returns {Promise<import('./index.js').TarResult>}
+ */
+export async function getResultMeta(bucket, key) {
+  const [metadata] = await bucket.file(key).getMetadata();
+  const size = parseSize(metadata.size);
+  return {
+    key,
+    size: size === undefined ? '' : String(size),
+    crc32c: typeof metadata.crc32c === 'string' ? metadata.crc32c : '',
+  };
 }
 
 /**
@@ -128,7 +178,7 @@ export async function composeAll(
 ) {
   if (sources.length === 0) return;
 
-  if (sources.length <= 32) {
+  if (sources.length <= MAX_COMPOSE_SOURCES) {
     await bucket.combine(sources, destination);
     return;
   }
@@ -136,10 +186,10 @@ export async function composeAll(
   let level = 0;
   let current = sources;
 
-  while (current.length > 32) {
+  while (current.length > MAX_COMPOSE_SOURCES) {
     const intPrefix = `${intBase}l${level}/`;
 
-    const batches = splitBatches(current, 32);
+    const batches = splitBatches(current, MAX_COMPOSE_SOURCES);
     const results = await mapLimit(
       batches,
       limit,

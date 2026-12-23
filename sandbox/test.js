@@ -7,37 +7,54 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // ---------------------------------------------------------------------------
-// CONFIG — edit these to match your bucket and the files you want to tar
+// CONFIG — edit these or set the environment variables
 // ---------------------------------------------------------------------------
 const BUCKET = process.env.TAR_GCS_BUCKET || 'your-bucket-name';
 const TARGET_KEY = process.env.TAR_GCS_TARGET || `gcs-tar-sandbox-${Date.now()}.tar`;
 
-// List exact GCS object keys to include — any paths, any prefixes, no grouping required
-const FILES = [
-  // 'path/to/file1.jpg',
-  // 'another/prefix/doc.pdf',
-  // 'completely/different/place/data.csv',
-];
+// List exact GCS object keys to include, or set TAR_GCS_FILES as a comma-separated
+// list in the environment.
+const FILES = process.env.TAR_GCS_FILES
+  ? process.env.TAR_GCS_FILES
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean)
+  : [
+      // 'path/to/file1.jpg',
+      // 'another/prefix/doc.pdf',
+      // 'completely/different/place/data.csv',
+    ];
 
 // Service account key: point GOOGLE_APPLICATION_CREDENTIALS at a key file,
-// or place one at sandbox/service-account.json (ignored by git).
+// or place one at sandbox/service-account.json (ignored by git). When neither
+// exists, Storage falls back to Application Default Credentials.
 const credentialsPath =
   process.env.GOOGLE_APPLICATION_CREDENTIALS || resolve(__dirname, 'service-account.json');
 
 // ---------------------------------------------------------------------------
 
+async function createStorage() {
+  try {
+    const credentials = JSON.parse(await readFile(credentialsPath, 'utf8'));
+    return new Storage({
+      projectId: credentials.project_id,
+      credentials,
+    });
+  } catch (err) {
+    if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+    return new Storage();
+  }
+}
+
 async function main() {
   if (FILES.length === 0) {
-    console.error('No files configured. Edit sandbox/test.js and add keys to the FILES array.');
+    console.error(
+      'No files configured. Edit sandbox/test.js and add keys to the FILES array or set TAR_GCS_FILES.',
+    );
     process.exit(1);
   }
 
-  const credentials = JSON.parse(await readFile(credentialsPath, 'utf8'));
-
-  const storage = new Storage({
-    projectId: credentials.project_id,
-    credentials,
-  });
+  const storage = await createStorage();
 
   const bucket = storage.bucket(BUCKET);
 

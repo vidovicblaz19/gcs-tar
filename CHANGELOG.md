@@ -2,24 +2,35 @@
 
 ## 2.0.0
 
+Reserved temporary layout and lifecycle-only cleanup release.
+
 ### Breaking Changes
-- **Default temporary prefixes moved under the reserved `__gcs_tar__/` root.** `workPrefix` now defaults to `"__gcs_tar__/work/"` (previously `"tmp/gcs-tar/"`) and `padPrefix` now defaults to `"__gcs_tar__/pads/"` (previously `"tmp/gcs-tar-pad/"`). A custom `workPrefix` still derives `padPrefix` as `<workPrefix without trailing slash>-pad/` when `padPrefix` is omitted, while an explicit `padPrefix` still wins.
-- **Target keys that collide with temporary prefixes are rejected before any GCS request.** `targetKey` must not equal or lie under the resolved `workPrefix`, resolved `padPrefix`, or the reserved `__gcs_tar__/` root (including the bare `__gcs_tar__` name), with path-boundary-aware matching so lookalikes such as `__gcs_tar__backup/archive.tar` remain allowed. Invalid targets throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and `detail.field = "targetKey"`.
-- **All runtime deletion was removed.** `createTar`, `createTarLowMem`, and `composeAll` no longer call `deleteFiles` or delete objects on success, empty-archive, low-memory, target, or compose-failure paths, and `composeAll` no longer tracks cleanup prefixes. Failed compose batches still throw `AggregateError` preserving underlying errors, with created intermediates left for lifecycle expiry. The target object is never auto-deleted.
+
+- **Default temporary prefixes moved under `__gcs_tar__/`.** `workPrefix` now defaults to `"__gcs_tar__/work/"` (previously `"tmp/gcs-tar/"`) and `padPrefix` now defaults to `"__gcs_tar__/pads/"` (previously `"tmp/gcs-tar-pad/"`). A custom `workPrefix` still derives `padPrefix` as `<workPrefix without trailing slash>-pad/` when `padPrefix` is omitted; explicit `padPrefix` wins.
+- **Target collisions are rejected before any GCS request.** `targetKey` values that equal or lie under the resolved `workPrefix`, resolved `padPrefix`, or reserved `__gcs_tar__/` root (including bare `__gcs_tar__`) throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and `detail.field = "targetKey"`. Matching is path-boundary-aware, so lookalikes such as `__gcs_tar__backup/archive.tar` remain allowed.
+- **All runtime deletion was removed.** `createTar`, `createTarLowMem`, and `composeAll` never delete temporary objects or the target on success, empty-archive, low-memory, or failure paths. Failed compose batches still throw `AggregateError` with underlying errors preserved and intermediates left for lifecycle expiry.
 
 ### Added
-- Bucket lifecycle policy requirement documented in README with a concrete `gcloud storage buckets update --lifecycle-file` JSON example covering `__gcs_tar__/` (and guidance for custom prefixes). Pads are documented as a lifecycle-expiring cache recreated on demand after expiry.
-- Unit tests cover default/custom prefix resolution, target collision rejection before bucket calls, zero deletion calls on success and compose failures, reserved object paths, and pad recreation after expiry.
-- Integration fixtures and assertions use `__gcs_tar__/` and verify production runs leave temporary work and pad objects in the bucket.
+
+- Preflight 5 TiB archive-size guard: planned tar size includes headers, LongLink records, alignment padding, source bytes, and end blocks. Archives above the limit throw `TarGcsError` / `ErrCode.FILE_TOO_LARGE` (normal mode before uploads/compose; low-memory mode on cumulative page overflow), while exactly 5 TiB is allowed.
+- Configuration hardening: bucket-shaped validation (`file`, `combine`, `getFiles`), boolean checks for behavior flags, non-empty prefix validation, and frozen `ErrCode`.
+- Defensive metadata handling: malformed or missing GCS source/result metadata falls back safely while preserving string-valued `size` and `crc32c`.
+- Lifecycle policy documentation with a concrete `gcloud storage buckets update --lifecycle-file` example, `examples/gcs-lifecycle-policy.json`, and staged migration guidance for legacy prefixes.
+- Exported `TarResult` typing, GCS limits table, unit/integration coverage for the new validation, size guard, metadata fallbacks, failure behavior, byte parity, and pad expiry.
 
 ### Changed
-- Permissions guidance: `storage.objects.delete` is no longer required for temporary-object cleanup; `storage.objects.list` remains required for pad discovery, and target objects are never auto-deleted.
-- README path examples, options, validation, operational-limit, permission, and cleanup sections now describe the reserved `__gcs_tar__/work/` and `__gcs_tar__/pads/` layout.
+
+- Permissions guidance: `storage.objects.delete` is no longer required for temporary-object cleanup; `storage.objects.list` remains required for pad discovery.
+- Module structure: `index.js` is now the public facade, `pipeline.js` owns orchestration/paging/accounting with `randomUUID()` work tokens, `gcs.js` owns result metadata, and `limits.js` centralizes GCS limits.
+- Tests: extracted `test/fake-gcs.js` and `test/helpers.js`; split unit suites into `create-tar-unit`, `pad-unit`, and `low-memory-unit`.
+- Tooling/docs/sandbox: `npm test` runs unit tests only, `npm run test:all` runs every test file, CI runs `npm pack --dry-run`, and the sandbox supports `TAR_GCS_FILES` plus Application Default Credentials fallback.
 
 ### Migration from 1.x
-- Configure a lifecycle rule on `__gcs_tar__/` (or your custom work/pad prefixes) before upgrading, otherwise temporary objects remain indefinitely.
-- Legacy objects under `tmp/gcs-tar/` and `tmp/gcs-tar-pad/` are no longer written or cleaned up by the library. Delete them separately and remove or replace old lifecycle rules targeting those prefixes.
+
+- Configure a lifecycle rule on `__gcs_tar__/` (or your custom work/pad prefixes) before upgrading; temporary objects remain indefinitely without one.
+- Legacy `tmp/gcs-tar/` and `tmp/gcs-tar-pad/` objects are no longer written or cleaned by the library. Delete them separately and remove or replace old lifecycle rules targeting those prefixes.
 - Cached pads do not need migration; they are recreated under `__gcs_tar__/pads/` on demand.
+- For a staged rollout, callers may explicitly pass `workPrefix: "tmp/gcs-tar/"` and `padPrefix: "tmp/gcs-tar-pad/"` while updating policies; runtime deletion remains disabled.
 
 ## 1.5.0
 
