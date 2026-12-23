@@ -1,6 +1,7 @@
 /**
  * Merge user options with defaults. Validates required fields, options, and file specs.
- * padPrefix is derived from workPrefix by appending "-pad" unless overridden.
+ * padPrefix defaults to "__gcs_tar__/pads/" when workPrefix is default; for a
+ * custom workPrefix it is derived by appending "-pad" unless overridden.
  *
  * @param {TarGcsConfig} userOpts
  * @returns {ResolvedConfig}
@@ -49,15 +50,15 @@ export type TarGcsConfig = {
      */
     files: (string | TarFileSpec)[];
     /**
-     * - Destination key for the .tar file (required)
+     * - Destination key for the .tar file (required; must not be inside workPrefix, padPrefix, or the reserved __gcs_tar__ root)
      */
     targetKey: string;
     /**
-     * - Shared work prefix (default "tmp/gcs-tar/")
+     * - Shared work prefix (default "__gcs_tar__/work/")
      */
     workPrefix?: string | undefined;
     /**
-     * - Pad object prefix (derived: "tmp/gcs-tar-pad/")
+     * - Pad object prefix (default "__gcs_tar__/pads/"; derived as "<workPrefix trimmed>-pad/" for custom workPrefix)
      */
     padPrefix?: string | undefined;
     /**

@@ -17,7 +17,7 @@ import { uploadBuffer } from './gcs.js';
  * Skips any that already exist.
  *
  * @param {GcsBucket} bucket
- * @param {string} padPrefix - e.g., "tmp/gcs-tar-pad/"
+ * @param {string} padPrefix - e.g., "__gcs_tar__/pads/"
  * @param {object} [opts]
  * @param {boolean} [opts.validation] - Enable CRC32C integrity check on uploads
  * @returns {Promise<void>}
@@ -46,7 +46,7 @@ export async function ensureBasePads(bucket, padPrefix, opts) {
  * Returns an empty string if size is 0 (no padding needed).
  *
  * @param {GcsBucket} bucket
- * @param {string} padPrefix - e.g., "tmp/gcs-tar-pad/"
+ * @param {string} padPrefix - e.g., "__gcs_tar__/pads/"
  * @param {number} size - padding size (0–511)
  * @param {PadCache} cache
  * @returns {Promise<string>} - object key of the pad, or "" if size 0
