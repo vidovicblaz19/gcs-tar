@@ -1,5 +1,4 @@
 /**
- * @typedef {import('@google-cloud/storage').Storage} GcsStorage
  * @typedef {import('@google-cloud/storage').Bucket} GcsBucket
  */
 /**
@@ -76,7 +75,6 @@ export function uploadBuffer(bucket: GcsBucket, key: string, buffer: Buffer, opt
  * @returns {Promise<void>}
  */
 export function composeAll(bucket: GcsBucket, sources: string[], destination: string, intBase: string, limit?: number): Promise<void>;
-export type GcsStorage = import("@google-cloud/storage").Storage;
 export type GcsBucket = import("@google-cloud/storage").Bucket;
 export type GcsObjectInfo = {
     name: string;

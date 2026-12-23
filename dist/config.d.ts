@@ -19,7 +19,7 @@ export type TarFileSpec = {
      */
     size?: number | undefined;
     /**
-     * - Modification time (defaults to now)
+     * - Modification time fallback when object metadata lacks updated
      */
     mtime?: Date | undefined;
 };
