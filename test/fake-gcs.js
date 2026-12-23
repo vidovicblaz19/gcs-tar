@@ -22,9 +22,9 @@ export class FakeFile {
 
   /**
    * @param {Buffer} data
-   * @param {object} [opts]
+   * @param {object} [_opts]
    */
-  async save(data, opts) {
+  async save(data, _opts) {
     return this.bucket.track('save', async () => {
       this.bucket.saveCalls.push(this.name);
       const failure = this.bucket.failureHooks.save?.(this.name, data);

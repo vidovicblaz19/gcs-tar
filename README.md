@@ -4,6 +4,10 @@ Create tar archives from Google Cloud Storage objects using [server-side compose
 
 Instead of downloading objects and building an archive locally, `gcs-tar` uploads small 512-byte tar headers and composes them with the original source objects entirely inside GCS. Source data is referenced in place, so object size does not matter (up to GCS's 5 TiB object limit).
 
+## Related package
+
+Using Azure Blob Storage instead of Google Cloud Storage? Use [`azure-tar`](https://www.npmjs.com/package/azure-tar) — the companion package that creates tar archives from Azure blobs using server-side block staging.
+
 ## Features
 
 - **Server-side composition** — no object data is downloaded or re-uploaded.

@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.0.3
+
+### Fixed
+
+- `resolveFilesPaged` now rejects a non-positive or non-integer `pageSize` with `RangeError` instead of potentially looping or slicing incorrectly.
+
+### Changed
+
+- Internal cleanup: removed unused `GcsStorage` typedef and unused fake upload parameter; corrected `TarFileSpec.mtime` JSDoc to describe fallback behavior when object metadata lacks `updated`.
+- Published package contents now include only `dist/index.js` and the public declaration chain (`index`, `config`, `gcs`, `errors`), excluding internal declaration files.
+
+## 2.0.2
+
+### Changed
+
+- Added Dependabot configuration for npm dependencies and GitHub Actions.
+
+## 2.0.1
+
+### Changed
+
+- README now links to the companion [`azure-tar`](https://www.npmjs.com/package/azure-tar) package for Azure Blob Storage users.
+
 ## 2.0.0
 
 Reserved temporary layout and lifecycle-only cleanup release.
