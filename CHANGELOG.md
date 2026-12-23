@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1
+
+### Changed
+
+- README now links to the companion [`azure-tar`](https://www.npmjs.com/package/azure-tar) package for Azure Blob Storage users.
+
 ## 2.0.0
 
 Reserved temporary layout and lifecycle-only cleanup release.
