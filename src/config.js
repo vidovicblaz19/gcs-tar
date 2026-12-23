@@ -13,7 +13,7 @@ const RESERVED_WORK_ROOT = '__gcs_tar__';
  * @typedef {object} TarFileSpec
  * @property {string} name   - GCS object key
  * @property {number} [size]  - File size in bytes (fetched if omitted)
- * @property {Date}   [mtime] - Modification time (defaults to now)
+ * @property {Date}   [mtime] - Modification time fallback when object metadata lacks updated
  */
 
 /**

@@ -6,7 +6,6 @@ import {
 import { DEFAULT_PAGE_SIZE, MAX_COMPOSE_SOURCES } from './limits.js';
 
 /**
- * @typedef {import('@google-cloud/storage').Storage} GcsStorage
  * @typedef {import('@google-cloud/storage').Bucket} GcsBucket
  */
 
@@ -111,6 +110,10 @@ export async function* resolveFilesPaged(
   limit = METADATA_CONCURRENCY,
   pageSize = DEFAULT_PAGE_SIZE,
 ) {
+  if (!Number.isInteger(pageSize) || pageSize < 1) {
+    throw new RangeError(`pageSize must be a positive integer, got ${pageSize}.`);
+  }
+
   for (let i = 0; i < entries.length; i += pageSize) {
     const page = entries.slice(i, i + pageSize);
     yield resolveFiles(bucket, page, limit);

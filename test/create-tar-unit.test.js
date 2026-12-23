@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTar } from '../src/index.js';
 import { resolveConfig } from '../src/config.js';
-import { resolveFiles, getResultMeta } from '../src/gcs.js';
+import { resolveFiles, resolveFilesPaged, getResultMeta } from '../src/gcs.js';
 import {
   assertArchiveSize,
   plannedArchiveBytes,
@@ -107,6 +107,20 @@ describe('GCS metadata resilience', () => {
       size: '',
       crc32c: '',
     });
+  });
+
+  it('validates pageSize in resolveFilesPaged', async () => {
+    const bucket = new FakeBucket();
+    const iterator = resolveFilesPaged(
+      asBucket(bucket),
+      [],
+      METADATA_CONCURRENCY,
+      0,
+    );
+    await assert.rejects(
+      () => iterator.next(),
+      /pageSize must be a positive integer/,
+    );
   });
 });
 
