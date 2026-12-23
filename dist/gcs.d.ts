@@ -35,6 +35,14 @@ export function resolveFiles(bucket: GcsBucket, entries: (string | TarFileSpec)[
  */
 export function resolveFilesPaged(bucket: GcsBucket, entries: (string | TarFileSpec)[], limit?: number, pageSize?: number): AsyncGenerator<GcsObjectInfo[], void, unknown>;
 /**
+ * Read result metadata for a composed tar object.
+ *
+ * @param {GcsBucket} bucket
+ * @param {string} key
+ * @returns {Promise<import('./index.js').TarResult>}
+ */
+export function getResultMeta(bucket: GcsBucket, key: string): Promise<import("./index.js").TarResult>;
+/**
  * Upload a buffer as a GCS object.
  *
  * @param {GcsBucket} bucket

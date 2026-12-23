@@ -14,6 +14,14 @@ import { DEFAULT_CONCURRENCY } from '../src/concurrency.js';
 
 const GIB = 1024 ** 3;
 
+function bucketStub() {
+  return {
+    file() {},
+    combine() {},
+    getFiles() {},
+  };
+}
+
 /**
  * @param {Buffer} header
  * @returns {number}
@@ -143,7 +151,7 @@ describe('encodeLongLinkHeader', () => {
 describe('resolveConfig largeFileSupport', () => {
   it('defaults to true', () => {
     const cfg = resolveConfig(
-      /** @type {any} */ ({ bucket: {}, files: [], targetKey: 'archive.tar' }),
+      /** @type {any} */ ({ bucket: bucketStub(), files: [], targetKey: 'archive.tar' }),
     );
     assert.equal(cfg.largeFileSupport, true);
   });
@@ -151,7 +159,7 @@ describe('resolveConfig largeFileSupport', () => {
   it('can be disabled', () => {
     const cfg = resolveConfig(
       /** @type {any} */ ({
-        bucket: {},
+        bucket: bucketStub(),
         files: [],
         targetKey: 'archive.tar',
         largeFileSupport: false,
@@ -168,7 +176,7 @@ describe('resolveConfig validation', () => {
    */
   function expectInvalid(overrides, field) {
     const opts = {
-      bucket: {},
+      bucket: bucketStub(),
       files: [],
       targetKey: 'archive.tar',
       ...overrides,
@@ -207,10 +215,26 @@ describe('resolveConfig validation', () => {
     expectInvalid({ files: 'file.txt' }, 'files');
   });
 
-  it('rejects non-string prefixes', () => {
+  it('rejects non-bucket-shaped bucket values', () => {
+    expectInvalid({ bucket: {} }, 'bucket');
+    expectInvalid({ bucket: { file() {} } }, 'bucket');
+    expectInvalid({ bucket: 'bucket' }, 'bucket');
+    expectInvalid({ bucket: [] }, 'bucket');
+  });
+
+  it('rejects non-boolean behavior flags', () => {
+    for (const field of ['lowMemory', 'validation', 'largeFileSupport']) {
+      expectInvalid({ [field]: 'false' }, field);
+      expectInvalid({ [field]: 1 }, field);
+    }
+  });
+
+  it('rejects invalid prefixes', () => {
     expectInvalid({ workPrefix: 1 }, 'workPrefix');
     expectInvalid({ workPrefix: null }, 'workPrefix');
+    expectInvalid({ workPrefix: '' }, 'workPrefix');
     expectInvalid({ padPrefix: {} }, 'padPrefix');
+    expectInvalid({ padPrefix: '' }, 'padPrefix');
   });
 
   it('rejects invalid file entries', () => {
@@ -244,15 +268,18 @@ describe('resolveConfig validation', () => {
     expectInvalid({ files: [{ name: 'a', mtime: '2026-01-01' }] }, 'files[0].mtime');
   });
 
-  it('accepts valid file specs and prefixes', () => {
+  it('accepts valid bucket, file specs, prefixes, and boolean flags', () => {
     const files = ['a.txt', { name: 'b.txt', size: 0, mtime: new Date(0) }];
     const cfg = resolveConfig(
       /** @type {any} */ ({
-        bucket: {},
+        bucket: bucketStub(),
         files,
         targetKey: 'archive.tar',
         workPrefix: 'work',
         padPrefix: 'pads/',
+        lowMemory: false,
+        validation: true,
+        largeFileSupport: false,
       }),
     );
 
@@ -260,10 +287,13 @@ describe('resolveConfig validation', () => {
     assert.deepEqual(cfg.files, files);
     assert.equal(cfg.workPrefix, 'work/');
     assert.equal(cfg.padPrefix, 'pads/');
+    assert.equal(cfg.lowMemory, false);
+    assert.equal(cfg.validation, true);
+    assert.equal(cfg.largeFileSupport, false);
   });
 
   it('resolves concurrency defaults, scalar, and per-phase values', () => {
-    const base = { bucket: {}, files: [], targetKey: 'archive.tar' };
+    const base = { bucket: bucketStub(), files: [], targetKey: 'archive.tar' };
 
     assert.deepEqual(
       resolveConfig(/** @type {any} */ (base)).concurrency,
@@ -301,7 +331,7 @@ describe('resolveConfig reserved prefixes', () => {
   function resolve(overrides = {}) {
     return resolveConfig(
       /** @type {any} */ ({
-        bucket: {},
+        bucket: bucketStub(),
         files: [],
         targetKey: 'archives/output.tar',
         ...overrides,
@@ -400,18 +430,18 @@ describe('resolveConfig reserved prefixes', () => {
 
   it('rejects invalid targets before making any bucket call', async () => {
     /** @type {string[]} */
-    const bucketAccesses = [];
-    const bucket = new Proxy(
-      {},
-      {
-        get(_target, prop) {
-          bucketAccesses.push(String(prop));
-          return () => {
-            throw new Error(`unexpected bucket call: ${String(prop)}`);
-          };
-        },
+    const bucketCalls = [];
+    const bucket = {
+      file() {
+        bucketCalls.push('file');
       },
-    );
+      combine() {
+        bucketCalls.push('combine');
+      },
+      getFiles() {
+        bucketCalls.push('getFiles');
+      },
+    };
 
     await assert.rejects(
       createTar({
@@ -426,7 +456,56 @@ describe('resolveConfig reserved prefixes', () => {
         return true;
       },
     );
-    assert.deepEqual(bucketAccesses, []);
+    assert.deepEqual(bucketCalls, []);
+  });
+
+  it('rejects invalid config before calling bucket methods', async () => {
+    /** @type {string[]} */
+    const bucketCalls = [];
+    const bucket = {
+      file() {
+        bucketCalls.push('file');
+      },
+      combine() {
+        bucketCalls.push('combine');
+      },
+      getFiles() {
+        bucketCalls.push('getFiles');
+      },
+    };
+
+    await assert.rejects(
+      createTar({
+        bucket: /** @type {any} */ (bucket),
+        files: [],
+        targetKey: 'archive.tar',
+        lowMemory: /** @type {any} */ ('false'),
+      }),
+      (err) => {
+        assert.ok(err instanceof TarGcsError);
+        assert.equal(err.code, ErrCode.INVALID_CONFIG);
+        assert.equal(err.detail.field, 'lowMemory');
+        return true;
+      },
+    );
+    assert.deepEqual(bucketCalls, []);
+  });
+});
+
+describe('ErrCode', () => {
+  it('is frozen so codes cannot be changed or extended', () => {
+    assert.equal(Object.isFrozen(ErrCode), true);
+    const mutable = /** @type {any} */ (ErrCode);
+
+    assert.throws(() => {
+      mutable.INVALID_CONFIG = 'ERR_CHANGED';
+    }, TypeError);
+    assert.throws(() => {
+      mutable.UNKNOWN = 'ERR_UNKNOWN';
+    }, TypeError);
+
+    assert.equal(ErrCode.INVALID_CONFIG, 'ERR_INVALID_CONFIG');
+    assert.equal('UNKNOWN' in ErrCode, false);
   });
 });
 

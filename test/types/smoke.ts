@@ -8,6 +8,7 @@ import {
   type TarConcurrency,
   type TarFileSpec,
   type TarGcsConfig,
+  type TarResult,
 } from 'gcs-tar';
 import type { Bucket } from '@google-cloud/storage';
 
@@ -30,6 +31,7 @@ const error = new TarGcsError('boom', {
 const detail: Record<string, unknown> = error.detail;
 
 export async function smoke(): Promise<string> {
-  const { key, size, crc32c } = await createTar(config);
+  const result: TarResult = await createTar(config);
+  const { key, size, crc32c } = result;
   return `${key}:${size}:${crc32c}:${code}:${detail.cause}`;
 }
