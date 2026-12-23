@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.0.0
+
+### Breaking Changes
+- **Default temporary prefixes moved under the reserved `__gcs_tar__/` root.** `workPrefix` now defaults to `"__gcs_tar__/work/"` (previously `"tmp/gcs-tar/"`) and `padPrefix` now defaults to `"__gcs_tar__/pads/"` (previously `"tmp/gcs-tar-pad/"`). A custom `workPrefix` still derives `padPrefix` as `<workPrefix without trailing slash>-pad/` when `padPrefix` is omitted, while an explicit `padPrefix` still wins.
+- **Target keys that collide with temporary prefixes are rejected before any GCS request.** `targetKey` must not equal or lie under the resolved `workPrefix`, resolved `padPrefix`, or the reserved `__gcs_tar__/` root (including the bare `__gcs_tar__` name), with path-boundary-aware matching so lookalikes such as `__gcs_tar__backup/archive.tar` remain allowed. Invalid targets throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and `detail.field = "targetKey"`.
+- **All runtime deletion was removed.** `createTar`, `createTarLowMem`, and `composeAll` no longer call `deleteFiles` or delete objects on success, empty-archive, low-memory, target, or compose-failure paths, and `composeAll` no longer tracks cleanup prefixes. Failed compose batches still throw `AggregateError` preserving underlying errors, with created intermediates left for lifecycle expiry. The target object is never auto-deleted.
+
+### Added
+- Bucket lifecycle policy requirement documented in README with a concrete `gcloud storage buckets update --lifecycle-file` JSON example covering `__gcs_tar__/` (and guidance for custom prefixes). Pads are documented as a lifecycle-expiring cache recreated on demand after expiry.
+- Unit tests cover default/custom prefix resolution, target collision rejection before bucket calls, zero deletion calls on success and compose failures, reserved object paths, and pad recreation after expiry.
+- Integration fixtures and assertions use `__gcs_tar__/` and verify production runs leave temporary work and pad objects in the bucket.
+
+### Changed
+- Permissions guidance: `storage.objects.delete` is no longer required for temporary-object cleanup; `storage.objects.list` remains required for pad discovery, and target objects are never auto-deleted.
+- README path examples, options, validation, operational-limit, permission, and cleanup sections now describe the reserved `__gcs_tar__/work/` and `__gcs_tar__/pads/` layout.
+
+### Migration from 1.x
+- Configure a lifecycle rule on `__gcs_tar__/` (or your custom work/pad prefixes) before upgrading, otherwise temporary objects remain indefinitely.
+- Legacy objects under `tmp/gcs-tar/` and `tmp/gcs-tar-pad/` are no longer written or cleaned up by the library. Delete them separately and remove or replace old lifecycle rules targeting those prefixes.
+- Cached pads do not need migration; they are recreated under `__gcs_tar__/pads/` on demand.
+
 ## 1.5.0
 
 ### Added

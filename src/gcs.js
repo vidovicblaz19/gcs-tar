@@ -105,9 +105,9 @@ export async function uploadBuffer(bucket, key, buffer, opts) {
  * level are composed with bounded concurrency, and the process repeats
  * until a single destination object remains.
  *
- * On batch failure at any level, successfully-created intermediates
- * at that level are cleaned and an AggregateError is thrown with
- * each underlying error preserved.
+ * On batch failure at any level, an AggregateError is thrown with
+ * each underlying error preserved. Created intermediates remain in the
+ * bucket for lifecycle expiry.
  *
  * GCS API errors (permission, network, etc.) pass through unwrapped
  * in the single-batch (≤32) case.
@@ -135,12 +135,9 @@ export async function composeAll(
 
   let level = 0;
   let current = sources;
-  /** @type {string[]} */
-  const cleanPrefixes = [];
 
   while (current.length > 32) {
     const intPrefix = `${intBase}l${level}/`;
-    cleanPrefixes.push(intPrefix);
 
     const batches = splitBatches(current, 32);
     const results = await mapLimit(
@@ -170,10 +167,6 @@ export async function composeAll(
 
     const failed = results.filter((r) => r.status === 'rejected');
     if (failed.length > 0) {
-      await Promise.allSettled(
-        cleanPrefixes.map((pfx) => bucket.deleteFiles({ prefix: pfx, force: true })),
-      );
-
       const errors = failed.map((r) => /** @type {PromiseRejectedResult} */ (r).reason);
       const msg = `${failed.length} of ${batches.length} compose batches failed at merge level ${level}.`;
       throw new AggregateError(errors, msg);
@@ -184,10 +177,6 @@ export async function composeAll(
   }
 
   await bucket.combine(current, destination);
-
-  await Promise.allSettled(
-    cleanPrefixes.map((pfx) => bucket.deleteFiles({ prefix: pfx, force: true })),
-  );
 }
 
 /**

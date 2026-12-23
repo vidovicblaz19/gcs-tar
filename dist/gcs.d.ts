@@ -53,9 +53,9 @@ export function uploadBuffer(bucket: GcsBucket, key: string, buffer: Buffer, opt
  * level are composed with bounded concurrency, and the process repeats
  * until a single destination object remains.
  *
- * On batch failure at any level, successfully-created intermediates
- * at that level are cleaned and an AggregateError is thrown with
- * each underlying error preserved.
+ * On batch failure at any level, an AggregateError is thrown with
+ * each underlying error preserved. Created intermediates remain in the
+ * bucket for lifecycle expiry.
  *
  * GCS API errors (permission, network, etc.) pass through unwrapped
  * in the single-batch (≤32) case.

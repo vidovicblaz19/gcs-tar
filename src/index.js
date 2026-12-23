@@ -125,19 +125,6 @@ async function uploadFileParts({ bucket, cfg, file, workBase, index, pads }) {
 }
 
 /**
- * @param {import('./gcs.js').GcsBucket} bucket
- * @param {string} workBase
- * @returns {Promise<void>}
- */
-async function cleanup(bucket, workBase) {
-  try {
-    await bucket.deleteFiles({ prefix: workBase, force: true });
-  } catch {
-    // best-effort — orphaned objects get cleaned by TTL
-  }
-}
-
-/**
  * Create a tar archive from GCS objects using server-side compose.
  *
  * Uploads only small header parts — pads are pre-cached from
@@ -158,35 +145,31 @@ export async function createTar(opts) {
   /** @type {Map<number, Promise<string>>} */
   const pads = new Map();
 
-  try {
-    await ensureBasePads(bucket, cfg.padPrefix, { validation: cfg.validation });
+  await ensureBasePads(bucket, cfg.padPrefix, { validation: cfg.validation });
 
-    if (cfg.lowMemory) {
-      return await createTarLowMem(bucket, cfg, workBase, pads);
-    }
-
-    const files = await resolveFiles(bucket, cfg.files, cfg.concurrency.metadata);
-
-    if (files.length === 0) {
-      await uploadBuffer(bucket, cfg.targetKey, Buffer.alloc(1024), { validation: cfg.validation });
-      return await resultMeta(bucket, cfg.targetKey);
-    }
-
-    const composeSources = await processPage({ bucket, cfg, files, workBase, pads });
-    composeSources.push(`${cfg.padPrefix}512`);
-    composeSources.push(`${cfg.padPrefix}512`);
-
-    await composeAll(
-      bucket,
-      composeSources,
-      cfg.targetKey,
-      `${workBase}int/`,
-      cfg.concurrency.compose,
-    );
-    return await resultMeta(bucket, cfg.targetKey);
-  } finally {
-    await cleanup(bucket, workBase);
+  if (cfg.lowMemory) {
+    return createTarLowMem(bucket, cfg, workBase, pads);
   }
+
+  const files = await resolveFiles(bucket, cfg.files, cfg.concurrency.metadata);
+
+  if (files.length === 0) {
+    await uploadBuffer(bucket, cfg.targetKey, Buffer.alloc(1024), { validation: cfg.validation });
+    return resultMeta(bucket, cfg.targetKey);
+  }
+
+  const composeSources = await processPage({ bucket, cfg, files, workBase, pads });
+  composeSources.push(`${cfg.padPrefix}512`);
+  composeSources.push(`${cfg.padPrefix}512`);
+
+  await composeAll(
+    bucket,
+    composeSources,
+    cfg.targetKey,
+    `${workBase}int/`,
+    cfg.concurrency.compose,
+  );
+  return resultMeta(bucket, cfg.targetKey);
 }
 
 /**
@@ -204,51 +187,47 @@ async function createTarLowMem(bucket, cfg, workBase, pads) {
   const intermediates = [];
   let fileCount = 0;
 
-  try {
-    for await (const page of resolveFilesPaged(
+  for await (const page of resolveFilesPaged(
+    bucket,
+    cfg.files,
+    cfg.concurrency.metadata,
+  )) {
+    const sources = await processPage({
       bucket,
-      cfg.files,
-      cfg.concurrency.metadata,
-    )) {
-      const sources = await processPage({
-        bucket,
-        cfg,
-        files: page,
-        workBase,
-        pads,
-        startIndex: fileCount,
-      });
-      fileCount += page.length;
+      cfg,
+      files: page,
+      workBase,
+      pads,
+      startIndex: fileCount,
+    });
+    fileCount += page.length;
 
-      const segIndex = String(intermediates.length).padStart(5, '0');
-      const segKey = `${workBase}seg-${segIndex}`;
-      await composeAll(
-        bucket,
-        sources,
-        segKey,
-        `${workBase}seg-int-${segIndex}/`,
-        cfg.concurrency.compose,
-      );
-      intermediates.push(segKey);
-    }
-
-    if (fileCount === 0) {
-      await uploadBuffer(bucket, cfg.targetKey, Buffer.alloc(1024), { validation: cfg.validation });
-      return await resultMeta(bucket, cfg.targetKey);
-    }
-
-    intermediates.push(`${cfg.padPrefix}512`);
-    intermediates.push(`${cfg.padPrefix}512`);
-
+    const segIndex = String(intermediates.length).padStart(5, '0');
+    const segKey = `${workBase}seg-${segIndex}`;
     await composeAll(
       bucket,
-      intermediates,
-      cfg.targetKey,
-      `${workBase}int/`,
+      sources,
+      segKey,
+      `${workBase}seg-int-${segIndex}/`,
       cfg.concurrency.compose,
     );
-    return await resultMeta(bucket, cfg.targetKey);
-  } finally {
-    await cleanup(bucket, workBase);
+    intermediates.push(segKey);
   }
+
+  if (fileCount === 0) {
+    await uploadBuffer(bucket, cfg.targetKey, Buffer.alloc(1024), { validation: cfg.validation });
+    return resultMeta(bucket, cfg.targetKey);
+  }
+
+  intermediates.push(`${cfg.padPrefix}512`);
+  intermediates.push(`${cfg.padPrefix}512`);
+
+  await composeAll(
+    bucket,
+    intermediates,
+    cfg.targetKey,
+    `${workBase}int/`,
+    cfg.concurrency.compose,
+  );
+  return resultMeta(bucket, cfg.targetKey);
 }

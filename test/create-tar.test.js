@@ -18,7 +18,7 @@ describe('createTar (integration)', () => {
     try {
       await bucket.deleteFiles({ prefix: 'sub/', force: true });
       await bucket.deleteFiles({ prefix: 'hello', force: true });
-      await bucket.deleteFiles({ prefix: 'tmp/', force: true });
+      await bucket.deleteFiles({ prefix: '__gcs_tar__/', force: true });
       await bucket.deleteFiles({ prefix: 'output', force: true });
       await bucket.file('output-empty.tar').delete().catch(() => {});
     } catch {
@@ -39,6 +39,27 @@ describe('createTar (integration)', () => {
     for (let i = 0; i < 1024; i++) {
       assert.equal(buf[i], 0);
     }
+  });
+
+  it('leaves temporary work and pad objects under __gcs_tar__/', async () => {
+    const key = 'hello.txt';
+    await upload(key, 'hello world\n');
+
+    await createTar({
+      bucket,
+      files: [key],
+      targetKey: 'output-lifecycle.tar',
+      validation: false,
+    });
+
+    const [files] = await bucket.getFiles({ prefix: '__gcs_tar__/' });
+    const names = files.map((file) => file.name);
+    assert.ok(names.some((name) => /^__gcs_tar__\/work\/[^/]+\/headers\/000000$/.test(name)));
+    assert.ok(names.includes('__gcs_tar__/pads/512'));
+    assert.ok(names.includes('__gcs_tar__/pads/sz/500'));
+
+    const [target] = await bucket.file('output-lifecycle.tar').getMetadata();
+    assert.ok(Number(target.size) > 0);
   });
 
   it('creates a tar from a single file', async () => {

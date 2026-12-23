@@ -8,6 +8,7 @@ import {
   PAD_SIZES,
 } from '../src/tar.js';
 import { resolveConfig } from '../src/config.js';
+import { createTar } from '../src/index.js';
 import { TarGcsError, ErrCode } from '../src/errors.js';
 import { DEFAULT_CONCURRENCY } from '../src/concurrency.js';
 
@@ -290,6 +291,142 @@ describe('resolveConfig validation', () => {
     expectInvalid({ concurrency: { compose: 2.5 } }, 'concurrency.compose');
     expectInvalid({ concurrency: { metadata: '4' } }, 'concurrency.metadata');
     expectInvalid({ concurrency: { parallel: 4 } }, 'concurrency.parallel');
+  });
+});
+
+describe('resolveConfig reserved prefixes', () => {
+  /**
+   * @param {Record<string, unknown>} [overrides]
+   */
+  function resolve(overrides = {}) {
+    return resolveConfig(
+      /** @type {any} */ ({
+        bucket: {},
+        files: [],
+        targetKey: 'archives/output.tar',
+        ...overrides,
+      }),
+    );
+  }
+
+  /**
+   * @param {Record<string, unknown>} overrides
+   */
+  function expectTargetRejected(overrides) {
+    assert.throws(
+      () => resolve(overrides),
+      (err) => {
+        assert.ok(err instanceof TarGcsError, 'expected a TarGcsError');
+        assert.equal(err.code, ErrCode.INVALID_CONFIG);
+        assert.equal(err.detail.field, 'targetKey');
+        return true;
+      },
+    );
+  }
+
+  it('defaults work and pad prefixes under the reserved root', () => {
+    const cfg = resolve();
+    assert.equal(cfg.workPrefix, '__gcs_tar__/work/');
+    assert.equal(cfg.padPrefix, '__gcs_tar__/pads/');
+  });
+
+  it('normalizes custom prefixes and derives pads for custom workPrefix', () => {
+    const derived = resolve({ workPrefix: 'custom/work' });
+    assert.equal(derived.workPrefix, 'custom/work/');
+    assert.equal(derived.padPrefix, 'custom/work-pad/');
+
+    const explicit = resolve({ workPrefix: 'custom/work', padPrefix: 'custom/pads' });
+    assert.equal(explicit.workPrefix, 'custom/work/');
+    assert.equal(explicit.padPrefix, 'custom/pads/');
+  });
+
+  it('keeps the default pad prefix when workPrefix normalizes to the default', () => {
+    const cfg = resolve({ workPrefix: '__gcs_tar__/work' });
+    assert.equal(cfg.workPrefix, '__gcs_tar__/work/');
+    assert.equal(cfg.padPrefix, '__gcs_tar__/pads/');
+  });
+
+  it('rejects targets inside default work and pad prefixes', () => {
+    expectTargetRejected({ targetKey: '__gcs_tar__/work/run/archive.tar' });
+    expectTargetRejected({ targetKey: '__gcs_tar__/work/archive.tar' });
+    expectTargetRejected({ targetKey: '__gcs_tar__/work' });
+    expectTargetRejected({ targetKey: '__gcs_tar__/pads/archive.tar' });
+    expectTargetRejected({ targetKey: '__gcs_tar__/pads' });
+  });
+
+  it('rejects bare and trailing reserved root targets', () => {
+    expectTargetRejected({ targetKey: '__gcs_tar__' });
+    expectTargetRejected({ targetKey: '__gcs_tar__/' });
+    expectTargetRejected({ targetKey: '__gcs_tar__/archive.tar' });
+  });
+
+  it('rejects targets inside custom and derived prefixes and reserved root', () => {
+    expectTargetRejected({
+      workPrefix: 'custom/work/',
+      padPrefix: 'custom/pads/',
+      targetKey: 'custom/work/archive.tar',
+    });
+    expectTargetRejected({
+      workPrefix: 'custom/work/',
+      padPrefix: 'custom/pads/',
+      targetKey: 'custom/pads/archive.tar',
+    });
+    expectTargetRejected({
+      workPrefix: 'custom/work/',
+      padPrefix: 'custom/pads/',
+      targetKey: '__gcs_tar__/archive.tar',
+    });
+    expectTargetRejected({
+      workPrefix: 'custom/work',
+      targetKey: 'custom/work-pad/archive.tar',
+    });
+  });
+
+  it('allows unrelated targets and prefix lookalikes', () => {
+    assert.equal(resolve({ targetKey: 'archives/output.tar' }).targetKey, 'archives/output.tar');
+    assert.equal(
+      resolve({ targetKey: '__gcs_tar__backup/archive.tar' }).targetKey,
+      '__gcs_tar__backup/archive.tar',
+    );
+    assert.equal(
+      resolve({
+        workPrefix: 'custom/work',
+        padPrefix: 'custom/pads',
+        targetKey: 'custom/work-archive.tar',
+      }).targetKey,
+      'custom/work-archive.tar',
+    );
+  });
+
+  it('rejects invalid targets before making any bucket call', async () => {
+    /** @type {string[]} */
+    const bucketAccesses = [];
+    const bucket = new Proxy(
+      {},
+      {
+        get(_target, prop) {
+          bucketAccesses.push(String(prop));
+          return () => {
+            throw new Error(`unexpected bucket call: ${String(prop)}`);
+          };
+        },
+      },
+    );
+
+    await assert.rejects(
+      createTar({
+        bucket: /** @type {any} */ (bucket),
+        files: [],
+        targetKey: '__gcs_tar__/work/run/archive.tar',
+      }),
+      (err) => {
+        assert.ok(err instanceof TarGcsError);
+        assert.equal(err.code, ErrCode.INVALID_CONFIG);
+        assert.equal(err.detail.field, 'targetKey');
+        return true;
+      },
+    );
+    assert.deepEqual(bucketAccesses, []);
   });
 });
 

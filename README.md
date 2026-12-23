@@ -61,7 +61,7 @@ For each input object, `gcs-tar` uploads a 512-byte tar header. Padding (0–511
   as object     source bucket     zero-fill
 ```
 
-If the resulting part list exceeds 32 entries, `gcs-tar` composes it in parallel batches at each level of a merge tree until a single object remains. Intermediate compose objects and headers are removed on a best-effort basis when the call finishes.
+If the resulting part list exceeds 32 entries, `gcs-tar` composes it in parallel batches at each level of a merge tree until a single object remains. Temporary headers, intermediate compose objects, and pads remain in the bucket for lifecycle expiry; the library performs no runtime deletions.
 
 Pad lookups are cached for the duration of a run, so each distinct padding size is resolved with a single existence check (and compose, if needed) no matter how many files share it. Metadata lookups, header uploads, and compose batches run with bounded internal concurrency (tunable via the `concurrency` option), so large archives neither flood the API with simultaneous requests nor upload parts strictly one at a time.
 
@@ -83,15 +83,25 @@ Creates a tar archive from GCS objects and returns its metadata.
 |--------|------|----------|---------|-------------|
 | `bucket` | `Bucket` | yes | — | GCS `Bucket` instance containing all sources and the target |
 | `files` | `(string \| TarFileSpec)[]` | yes | — | Objects to include in the archive, in order |
-| `targetKey` | `string` | yes | — | Destination key for the `.tar` object |
-| `workPrefix` | `string` | no | `"tmp/gcs-tar/"` | Prefix for temporary headers and intermediate compose objects |
-| `padPrefix` | `string` | no | `"tmp/gcs-tar-pad/"` | Prefix for cached zero-fill pad objects; derived from `workPrefix` |
+| `targetKey` | `string` | yes | — | Destination key for the `.tar` object; must not be equal to or under `workPrefix`, `padPrefix`, or the reserved `__gcs_tar__/` root |
+| `workPrefix` | `string` | no | `"__gcs_tar__/work/"` | Prefix for temporary headers, intermediate compose objects, and low-memory segments |
+| `padPrefix` | `string` | no | `"__gcs_tar__/pads/"` | Prefix for cached zero-fill pad objects; derived from custom `workPrefix` values |
 | `validation` | `boolean` | no | `true` | Enable CRC32C integrity validation on uploaded objects |
 | `lowMemory` | `boolean` | no | `false` | Resolve and compose files page by page |
 | `largeFileSupport` | `boolean` | no | `true` | Use GNU base-256 encoding for entries of 8 GiB or larger |
 | `concurrency` | `number \| { metadata?, uploads?, compose? }` | no | `16 / 8 / 8` | Caps concurrent GCS requests per phase |
 
-If `padPrefix` is not set, it defaults to `<workPrefix without trailing slash>-pad/`.
+When `padPrefix` is omitted, it defaults to `"__gcs_tar__/pads/"` if `workPrefix` resolves to the default `"__gcs_tar__/work/"`, or to `<workPrefix without trailing slash>-pad/` for a custom `workPrefix`. An explicit `padPrefix` always wins, and both prefixes are normalized to end with `/`.
+
+With the defaults, temporary objects use these reserved paths:
+
+```text
+__gcs_tar__/work/<token>/headers/<index>
+__gcs_tar__/work/<token>/int/l<level>/<index>
+__gcs_tar__/work/<token>/seg-<index>
+__gcs_tar__/pads/<size>
+__gcs_tar__/pads/sz/<size>
+```
 
 **Returns** `Promise<{ key: string, size: string, crc32c: string }>` — the target key and its GCS metadata. `size` is returned as a decimal string; `crc32c` is the object's base64 CRC32C checksum.
 
@@ -113,6 +123,8 @@ Each entry in `files` is either a GCS object key (metadata is fetched automatica
 #### Validation
 
 Config and file specs are validated before any GCS requests are made. Each entry must be a non-empty string or an object with a non-empty `name`; `size`, when provided, must be a non-negative safe integer; `mtime`, when provided, must be a valid `Date`; `targetKey` must be a non-empty string; `workPrefix` and `padPrefix`, when provided, must be strings; and `concurrency`, when provided, must be a positive integer or an object of positive integers. Invalid values throw `TarGcsError` with `ErrCode.INVALID_CONFIG` and a `detail.field` naming the offending option.
+
+`targetKey` also must not equal or lie under the resolved `workPrefix` or `padPrefix`, or under the reserved `__gcs_tar__/` root (including the bare `__gcs_tar__` name), regardless of custom prefixes. Matching is path-boundary-aware, so lookalikes such as `__gcs_tar__backup/archive.tar` and `custom/work-archive.tar` remain allowed. A colliding target throws `TarGcsError` with `ErrCode.INVALID_CONFIG` and `detail.field = "targetKey"` before any bucket operation.
 
 #### Low-memory mode
 
@@ -153,7 +165,7 @@ Batched compose failures throw an `AggregateError` whose `errors` array contains
 - **Non-Standard classes:** composing Nearline, Coldline, or Archive objects can incur retrieval and early-deletion charges, and temporary objects inherit the same class. GCS recommends Standard storage for compose operations.
 - **Maximum size:** the final tar is limited to 5 TiB, GCS's maximum object size.
 - **Source immutability:** do not overwrite or delete source objects while `createTar` is running. Headers are built from metadata fetched before compose and source generations are not pinned, so modifying a source can produce an invalid archive.
-- **Versioning and soft delete:** cleanup is best-effort. With Object Versioning or soft delete enabled, deleted temporary objects may become noncurrent or soft-deleted and continue to incur storage costs. Configure lifecycle rules on `workPrefix` and `padPrefix` (see [Cleanup](#cleanup)).
+- **Versioning and soft delete:** temporary objects are never deleted at runtime; they remain until bucket lifecycle rules expire them. With Object Versioning or soft delete enabled, expired temporary objects may also become noncurrent or soft-deleted and continue to incur storage costs. Configure lifecycle rules covering `workPrefix` and `padPrefix` (see [Cleanup](#cleanup)).
 
 ### Permissions
 
@@ -163,23 +175,56 @@ The caller needs the following IAM permissions:
 |------------|--------------|
 | `storage.objects.get` | Reading source object metadata |
 | `storage.objects.create` | Uploading headers, pads, and the target |
-| `storage.objects.delete` | Cleaning up temporary objects and overwriting an existing target |
 | `storage.objects.list` | Discovering existing pad objects |
+| `storage.objects.delete` | Not required for temporary-object cleanup; only for external deletion workflows or overwriting an existing target if your bucket policy requires it |
 
-A role such as `roles/storage.objectUser` grants all of these permissions.
+`gcs-tar` never deletes temporary or target objects at runtime, so it does not need `storage.objects.delete` for cleanup. A role such as `roles/storage.objectCreator` plus `storage.objects.get` and `storage.objects.list` covers library operations when target overwrites do not require delete; `roles/storage.objectUser` grants all of the above.
 
 ## Cleanup
 
-`createTar` creates temporary objects under `workPrefix` (default `tmp/gcs-tar/`) — headers and intermediate merges — and cached zero-fill objects under `padPrefix` (default `tmp/gcs-tar-pad/`, including the `sz/` cache). Work objects are cleaned up on a best-effort basis; cached pad objects are intentionally kept for reuse across runs. Neither is guaranteed to be removed automatically.
+`gcs-tar` uses **lifecycle-only cleanup**: it never deletes temporary work objects, intermediate compose objects, cached pads, or the target object at runtime. All temporary objects live under the reserved `__gcs_tar__/` root by default:
 
-Configure a **lifecycle rule** on the bucket to delete both prefixes after 24 hours:
+| Prefix | Contents |
+|--------|----------|
+| `__gcs_tar__/work/` | Temporary headers, intermediate merge-tree objects, and low-memory segments |
+| `__gcs_tar__/pads/` | Cached zero-fill pad objects, including the `sz/` cache |
 
-| Prefix | Rule |
-|--------|------|
-| `tmp/gcs-tar/` | Delete objects older than 24 hours |
-| `tmp/gcs-tar-pad/` | Delete objects older than 24 hours |
+A bucket lifecycle rule on `__gcs_tar__/` covers both work objects and pads. Pads are treated as a cache: they expire with the lifecycle policy and are recreated on demand by the next `createTar` run when base or composed pads are missing. The target archive is never automatically deleted.
 
-If you customize `workPrefix` or `padPrefix`, apply the same rules to your custom prefixes.
+### Required lifecycle policy
+
+Configure a bucket lifecycle rule covering `__gcs_tar__/` (or a custom prefixes rule, as described below). Without one, temporary objects remain in the bucket indefinitely and continue to incur storage costs. Example `lifecycle.json`:
+
+```json
+{
+  "rule": [
+    {
+      "action": { "type": "Delete" },
+      "condition": {
+        "age": 1,
+        "matchesPrefix": ["__gcs_tar__/"]
+      }
+    }
+  ]
+}
+```
+
+Apply it with `gcloud` (merge the rule into your existing lifecycle policy first if the bucket already has rules, because updating replaces the full policy):
+
+```bash
+gcloud storage buckets update gs://my-bucket --lifecycle-file=lifecycle.json
+```
+
+If you customize `workPrefix` or `padPrefix`, add matching `matchesPrefix` entries for both resolved prefixes and configure a lifecycle rule that covers them. The bare `__gcs_tar__` name and keys under `__gcs_tar__/` are reserved and rejected as `targetKey` values.
+
+### Migrating from 1.x legacy prefixes
+
+Versions before `2.0.0` wrote under `tmp/gcs-tar/` and `tmp/gcs-tar-pad/`. New runs no longer use or clean those prefixes:
+
+1. Add the `__gcs_tar__/` lifecycle rule (or the rule for your custom prefixes) before deploying the upgrade.
+2. Remove legacy objects under `tmp/gcs-tar/` and `tmp/gcs-tar-pad/` separately with your normal GCS tooling once they are no longer needed.
+3. Remove or replace lifecycle rules targeting the legacy prefixes after the legacy objects are gone; those rules do not cover the new defaults.
+4. Pads do not need migration: the cache is recreated on demand under `__gcs_tar__/pads/`. Copy or compose them manually only if you want to avoid the initial rebuild.
 
 ## TypeScript
 

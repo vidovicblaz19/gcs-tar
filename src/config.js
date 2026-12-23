@@ -1,6 +1,10 @@
 import { TarGcsError, ErrCode } from './errors.js';
 import { DEFAULT_CONCURRENCY } from './concurrency.js';
 
+const DEFAULT_WORK_PREFIX = '__gcs_tar__/work/';
+const DEFAULT_PAD_PREFIX = '__gcs_tar__/pads/';
+const RESERVED_WORK_ROOT = '__gcs_tar__';
+
 /**
  * @typedef {import('./gcs.js').GcsBucket} GcsBucket
  */
@@ -25,9 +29,9 @@ import { DEFAULT_CONCURRENCY } from './concurrency.js';
  * @typedef {object} TarGcsConfig
  * @property {GcsBucket}            bucket      - GCS Bucket instance (required)
  * @property {(string|TarFileSpec)[]} files     - GCS object keys to include (required)
- * @property {string}               targetKey   - Destination key for the .tar file (required)
- * @property {string}               [workPrefix]- Shared work prefix (default "tmp/gcs-tar/")
- * @property {string}               [padPrefix] - Pad object prefix (derived: "tmp/gcs-tar-pad/")
+ * @property {string}               targetKey   - Destination key for the .tar file (required; must not be inside workPrefix, padPrefix, or the reserved __gcs_tar__ root)
+ * @property {string}               [workPrefix]- Shared work prefix (default "__gcs_tar__/work/")
+ * @property {string}               [padPrefix] - Pad object prefix (default "__gcs_tar__/pads/"; derived as "<workPrefix trimmed>-pad/" for custom workPrefix)
  * @property {boolean}              [lowMemory] - Process files in pages (default false)
  * @property {boolean}              [validation] - Enable CRC32C validation on uploads (default true)
  * @property {boolean}              [largeFileSupport] - Use GNU base-256 for entries >= 8 GiB (default true; requires a reader that supports the GNU extension)
@@ -62,6 +66,18 @@ function invalidConfig(message, detail) {
  */
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.length > 0;
+}
+
+/**
+ * Boundary-aware check for whether an object key equals or lies under a prefix.
+ *
+ * @param {string} key
+ * @param {string} prefix
+ * @returns {boolean}
+ */
+function isUnderPrefix(key, prefix) {
+  const normalized = prefix.replace(/\/?$/, '/');
+  return key === normalized.slice(0, -1) || key.startsWith(normalized);
 }
 
 /**
@@ -139,7 +155,8 @@ function resolveConcurrency(value) {
 
 /**
  * Merge user options with defaults. Validates required fields, options, and file specs.
- * padPrefix is derived from workPrefix by appending "-pad" unless overridden.
+ * padPrefix defaults to "__gcs_tar__/pads/" when workPrefix is default; for a
+ * custom workPrefix it is derived by appending "-pad" unless overridden.
  *
  * @param {TarGcsConfig} userOpts
  * @returns {ResolvedConfig}
@@ -241,8 +258,30 @@ export function resolveConfig(userOpts) {
     }
   }
 
-  const workPrefix = (userOpts.workPrefix ?? 'tmp/gcs-tar/').replace(/\/?$/, '/');
-  const padPrefix = (userOpts.padPrefix ?? `${workPrefix.replace(/\/$/, '')}-pad/`).replace(/\/?$/, '/');
+  const workPrefix = (userOpts.workPrefix ?? DEFAULT_WORK_PREFIX).replace(/\/?$/, '/');
+  const padPrefix = (
+    userOpts.padPrefix ??
+    (workPrefix === DEFAULT_WORK_PREFIX
+      ? DEFAULT_PAD_PREFIX
+      : `${workPrefix.replace(/\/$/, '')}-pad/`)
+  ).replace(/\/?$/, '/');
+
+  if (
+    isUnderPrefix(userOpts.targetKey, workPrefix) ||
+    isUnderPrefix(userOpts.targetKey, padPrefix) ||
+    isUnderPrefix(userOpts.targetKey, RESERVED_WORK_ROOT)
+  ) {
+    throw invalidConfig(
+      `targetKey must not be inside the configured work/pad prefixes or the reserved "${RESERVED_WORK_ROOT}/" root.`,
+      {
+        field: 'targetKey',
+        workPrefix,
+        padPrefix,
+        reservedPrefix: `${RESERVED_WORK_ROOT}/`,
+      },
+    );
+  }
+
   const concurrency = resolveConcurrency(userOpts.concurrency);
 
   return {
