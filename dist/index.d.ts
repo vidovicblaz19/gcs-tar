@@ -1,3 +1,16 @@
+export { TarGcsError, ErrCode } from './errors.js';
+export type TarGcsConfig = import('./config.js').TarGcsConfig;
+export type TarFileSpec = import('./config.js').TarFileSpec;
+export type TarConcurrency = import('./config.js').TarConcurrency;
+export type ResolvedConfig = import('./config.js').ResolvedConfig;
+export type GcsBucket = import('./gcs.js').GcsBucket;
+export type GcsObjectInfo = import('./gcs.js').GcsObjectInfo;
+export type ErrCodeValue = import('./errors.js').ErrCodeValue;
+export type TarResult = {
+    key: string;
+    size: string;
+    crc32c: string;
+};
 /**
  * @typedef {import('./config.js').TarGcsConfig} TarGcsConfig
  * @typedef {import('./config.js').TarFileSpec} TarFileSpec
@@ -28,20 +41,4 @@
  * @throws {AggregateError}  when compose batching fails
  * @throws GCS API errors pass through unwrapped
  */
-export function createTar(opts: TarGcsConfig): Promise<TarResult>;
-export type TarGcsConfig = import("./config.js").TarGcsConfig;
-export type TarFileSpec = import("./config.js").TarFileSpec;
-export type TarConcurrency = import("./config.js").TarConcurrency;
-export type ResolvedConfig = import("./config.js").ResolvedConfig;
-export type GcsBucket = import("./gcs.js").GcsBucket;
-export type GcsObjectInfo = import("./gcs.js").GcsObjectInfo;
-export type ErrCodeValue = import("./errors.js").ErrCodeValue;
-/**
- * Result metadata for a committed tar archive.
- */
-export type TarResult = {
-    key: string;
-    size: string;
-    crc32c: string;
-};
-export { TarGcsError, ErrCode } from "./errors.js";
+export declare function createTar(opts: TarGcsConfig): Promise<TarResult>;

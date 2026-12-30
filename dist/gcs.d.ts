@@ -1,3 +1,13 @@
+export type GcsBucket = import('@google-cloud/storage').Bucket;
+export type GcsObjectInfo = {
+    name: string;
+    size: number;
+    crc32c?: string;
+    md5Hash?: string;
+    updated: Date;
+    contentType?: string;
+};
+export type TarFileSpec = import('./config.js').TarFileSpec;
 /**
  * @typedef {import('@google-cloud/storage').Bucket} GcsBucket
  */
@@ -22,7 +32,7 @@
  * @param {number} [limit] - Max concurrent metadata requests
  * @returns {Promise<GcsObjectInfo[]>}
  */
-export function resolveFiles(bucket: GcsBucket, entries: (string | TarFileSpec)[], limit?: number): Promise<GcsObjectInfo[]>;
+export declare function resolveFiles(bucket: GcsBucket, entries: (string | TarFileSpec)[], limit?: number): Promise<GcsObjectInfo[]>;
 /**
  * Resolve files page by page for low-memory mode.
  *
@@ -32,7 +42,7 @@ export function resolveFiles(bucket: GcsBucket, entries: (string | TarFileSpec)[
  * @param {number} [pageSize]
  * @yields {Promise<GcsObjectInfo[]>}
  */
-export function resolveFilesPaged(bucket: GcsBucket, entries: (string | TarFileSpec)[], limit?: number, pageSize?: number): AsyncGenerator<GcsObjectInfo[], void, unknown>;
+export declare function resolveFilesPaged(bucket: GcsBucket, entries: (string | TarFileSpec)[], limit?: number, pageSize?: number): AsyncGenerator<GcsObjectInfo[], void, unknown>;
 /**
  * Read result metadata for a composed tar object.
  *
@@ -40,7 +50,7 @@ export function resolveFilesPaged(bucket: GcsBucket, entries: (string | TarFileS
  * @param {string} key
  * @returns {Promise<import('./index.js').TarResult>}
  */
-export function getResultMeta(bucket: GcsBucket, key: string): Promise<import("./index.js").TarResult>;
+export declare function getResultMeta(bucket: GcsBucket, key: string): Promise<import('./index.js').TarResult>;
 /**
  * Upload a buffer as a GCS object.
  *
@@ -51,8 +61,8 @@ export function getResultMeta(bucket: GcsBucket, key: string): Promise<import(".
  * @param {boolean} [opts.validation] - Enable CRC32C integrity check (default true)
  * @returns {Promise<void>}
  */
-export function uploadBuffer(bucket: GcsBucket, key: string, buffer: Buffer, opts?: {
-    validation?: boolean | undefined;
+export declare function uploadBuffer(bucket: GcsBucket, key: string, buffer: Buffer, opts?: {
+    validation?: boolean;
 }): Promise<void>;
 /**
  * Compose an arbitrary number of source objects using a parallel
@@ -74,14 +84,4 @@ export function uploadBuffer(bucket: GcsBucket, key: string, buffer: Buffer, opt
  * @param {number} [limit] - Max concurrent compose batches per level
  * @returns {Promise<void>}
  */
-export function composeAll(bucket: GcsBucket, sources: string[], destination: string, intBase: string, limit?: number): Promise<void>;
-export type GcsBucket = import("@google-cloud/storage").Bucket;
-export type GcsObjectInfo = {
-    name: string;
-    size: number;
-    crc32c?: string | undefined;
-    md5Hash?: string | undefined;
-    updated: Date;
-    contentType?: string | undefined;
-};
-export type TarFileSpec = import("./config.js").TarFileSpec;
+export declare function composeAll(bucket: GcsBucket, sources: string[], destination: string, intBase: string, limit?: number): Promise<void>;
