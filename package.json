@@ -1,6 +1,6 @@
 {
   "name": "gcs-tar",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "description": "Create tar archives from GCS objects using server-side compose — zero data transfer, near-zero CPU",
   "type": "module",
   "main": "./dist/index.js",
@@ -57,8 +57,8 @@
   },
   "devDependencies": {
     "@google-cloud/storage": "^7.0.0",
-    "@types/node": "^24.0.0",
-    "esbuild": "^0.28.1",
-    "typescript": "^5.7.0"
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
   }
 }

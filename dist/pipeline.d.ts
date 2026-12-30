@@ -1,3 +1,17 @@
+export type ResolvedConfig = import('./config.js').ResolvedConfig;
+export type GcsBucket = import('./gcs.js').GcsBucket;
+export type GcsObjectInfo = import('./gcs.js').GcsObjectInfo;
+export type TarResult = import('./index.js').TarResult;
+export type RuntimeOptions = {
+    /**
+     * - Metadata page size (default 500)
+     */
+    pageSize?: number;
+    /**
+     * - Deterministic work-prefix token (tests)
+     */
+    runToken?: string;
+};
 /**
  * Calculate planned archive bytes including tar headers, LongLink records,
  * alignment padding, source bytes, and end blocks. Oversized plans saturate
@@ -6,14 +20,14 @@
  * @param {{ name: string, size: number }[]} files
  * @returns {number}
  */
-export function plannedArchiveBytes(files: {
+export declare function plannedArchiveBytes(files: {
     name: string;
     size: number;
 }[]): number;
 /**
  * @param {number} plannedBytes
  */
-export function assertArchiveSize(plannedBytes: number): void;
+export declare function assertArchiveSize(plannedBytes: number): void;
 /**
  * Run the archive build for an already-resolved configuration.
  *
@@ -21,18 +35,4 @@ export function assertArchiveSize(plannedBytes: number): void;
  * @param {RuntimeOptions} [runtime]
  * @returns {Promise<TarResult>}
  */
-export function runArchive(cfg: ResolvedConfig, runtime?: RuntimeOptions): Promise<TarResult>;
-export type ResolvedConfig = import("./config.js").ResolvedConfig;
-export type GcsBucket = import("./gcs.js").GcsBucket;
-export type GcsObjectInfo = import("./gcs.js").GcsObjectInfo;
-export type TarResult = import("./index.js").TarResult;
-export type RuntimeOptions = {
-    /**
-     * - Metadata page size (default 500)
-     */
-    pageSize?: number | undefined;
-    /**
-     * - Deterministic work-prefix token (tests)
-     */
-    runToken?: string | undefined;
-};
+export declare function runArchive(cfg: ResolvedConfig, runtime?: RuntimeOptions): Promise<TarResult>;
